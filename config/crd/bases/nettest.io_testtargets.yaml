@@ -1,0 +1,435 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: testtargets.nettest.io
+spec:
+  group: nettest.io
+  names:
+    kind: TestTarget
+    listKind: TestTargetList
+    plural: testtargets
+    singular: testtarget
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Reason
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: TestTarget is the Schema for the testtargets API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of TestTarget
+            properties:
+              connection:
+                description: connection identifies the kubeconfig Secret for the target
+                  cluster.
+                properties:
+                  key:
+                    default: kubeconfig
+                    description: key within the Secret data that holds the kubeconfig.
+                    type: string
+                  name:
+                    description: name of the Secret holding the kubeconfig.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              namespace:
+                description: namespace is the test namespace on the target cluster.
+                properties:
+                  annotations:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      annotations applied when the namespace is created. Ignored in Existing
+                      mode. Network annotations for the CNI must be supplied here.
+                    type: object
+                  dedicated:
+                    description: |-
+                      dedicated marks a created namespace as used by exactly one target or
+                      source. Shared execution space is not supported for created namespaces
+                      because deleting one removes everything inside it.
+                    type: boolean
+                  labels:
+                    additionalProperties:
+                      type: string
+                    description: labels applied when the namespace is created. Ignored
+                      in Existing mode.
+                    type: object
+                  mode:
+                    default: Existing
+                    description: mode selects reuse or creation.
+                    enum:
+                    - Existing
+                    - Create
+                    type: string
+                  name:
+                    description: name of the namespace, existing or to be created.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              observations:
+                description: observations are read-only views over existing namespace
+                  objects.
+                items:
+                  description: |-
+                    ObservationSpec is a read-only view over namespace-scoped objects selected by
+                    name or label selector. Observed objects are never modified or deleted.
+                  properties:
+                    apiVersion:
+                      description: apiVersion of the observed objects.
+                      minLength: 1
+                      type: string
+                    id:
+                      description: id is a unique name for this observation within
+                        the target.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    kind:
+                      description: kind of the observed objects.
+                      minLength: 1
+                      type: string
+                    minMatches:
+                      default: 1
+                      description: |-
+                        minMatches is the minimum number of matching objects required. Defaults
+                        to 1: an empty list is never treated as "everything is ready".
+                      minimum: 1
+                      type: integer
+                    name:
+                      description: name selects a single object.
+                      type: string
+                    readyWhen:
+                      description: readyWhen is a CEL expression over `objects`.
+                      type: string
+                    selector:
+                      description: selector selects objects by label.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - apiVersion
+                  - id
+                  - kind
+                  type: object
+                maxItems: 50
+                type: array
+              outputs:
+                additionalProperties:
+                  description: |-
+                    OutputSpec is a named value exposed to test requests. Outputs may be pure
+                    literals, so a target with no resources and no observations can be ready
+                    immediately.
+                  properties:
+                    expression:
+                      description: expression is a CEL expression in the target outputs
+                        context.
+                      minLength: 1
+                      type: string
+                  required:
+                  - expression
+                  type: object
+                description: outputs are named CEL expressions, either literals or
+                  object fields.
+                type: object
+              provisionTimeout:
+                description: provisionTimeout bounds first creation and readiness
+                  waiting together.
+                type: string
+              resources:
+                description: resources are the objects to create, in dependency order.
+                items:
+                  description: ResourceTemplate is one Kubernetes object created in
+                    the test namespace.
+                  properties:
+                    bindings:
+                      description: bindings fill manifest fields from earlier resources
+                        and observations.
+                      items:
+                        description: |-
+                          Binding writes a CEL expression result into a JSON Pointer path of the
+                          resource manifest, preserving JSON types. Identity fields (apiVersion, kind,
+                          metadata.name, metadata.namespace) cannot be bound.
+                        properties:
+                          expression:
+                            description: expression is a CEL expression evaluated
+                              in the field binding context.
+                            minLength: 1
+                            type: string
+                          path:
+                            description: path is a JSON Pointer into the manifest,
+                              for example /data/nodePort.
+                            pattern: ^/
+                            type: string
+                        required:
+                        - expression
+                        - path
+                        type: object
+                      type: array
+                    dependsOn:
+                      description: |-
+                        dependsOn lists resource ids that must be ready first. Cross-resource
+                        references are never inferred; they must be declared here.
+                      items:
+                        type: string
+                      type: array
+                    id:
+                      description: id is a unique name for this resource within the
+                        target.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    manifest:
+                      description: |-
+                        manifest is the raw object. Unknown fields are preserved. It must carry
+                        an explicit metadata.name.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    readyWhen:
+                      description: |-
+                        readyWhen is a CEL expression over `object`. A resource without a
+                        readiness check only has to be created successfully.
+                      type: string
+                  required:
+                  - id
+                  - manifest
+                  type: object
+                maxItems: 50
+                type: array
+            required:
+            - connection
+            - namespace
+            type: object
+          status:
+            description: status defines the observed state of TestTarget
+            properties:
+              conditions:
+                description: |-
+                  conditions represent the current state of the TestTarget. Ready is True
+                  only once every resource was created, every declared readiness check
+                  passed and all outputs resolved.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              environmentDigest:
+                description: |-
+                  environmentDigest is the digest of the create-time immutable fields. A
+                  change is rejected at reconciliation time, which is why no admission
+                  webhook is needed.
+                type: string
+              namespaceReady:
+                description: namespaceReady reports whether the test namespace exists.
+                type: boolean
+              observations:
+                description: observations is the per-observation summary.
+                items:
+                  description: ObservationState is the observed summary of one observation.
+                  properties:
+                    id:
+                      description: id matches ObservationSpec.id.
+                      type: string
+                    matched:
+                      description: matched is the number of matching objects.
+                      type: integer
+                    message:
+                      description: message carries the most recent error, if any.
+                      type: string
+                    ready:
+                      description: ready reports whether the readiness check passed.
+                      type: boolean
+                  required:
+                  - id
+                  type: object
+                type: array
+              observedGeneration:
+                description: observedGeneration is the target generation this status
+                  reflects.
+                format: int64
+                type: integer
+              outputs:
+                additionalProperties:
+                  type: string
+                description: |-
+                  outputs holds the resolved output values. Only non-sensitive data is
+                  ever written here.
+                type: object
+              resources:
+                description: resources is the per-template state, in creation order.
+                items:
+                  description: ResourceState is the observed state of one resource
+                    template.
+                  properties:
+                    apiVersion:
+                      description: apiVersion of the object.
+                      type: string
+                    id:
+                      description: id matches ResourceTemplate.id.
+                      type: string
+                    kind:
+                      description: kind of the object.
+                      type: string
+                    message:
+                      description: |-
+                        message carries the most recent error, if any. It is sanitized and never
+                        contains Secret contents.
+                      type: string
+                    name:
+                      description: name of the object.
+                      type: string
+                    namespace:
+                      description: namespace of the object.
+                      type: string
+                    phase:
+                      description: phase is the current lifecycle phase.
+                      enum:
+                      - Pending
+                      - Created
+                      - Ready
+                      - Blocked
+                      - Missing
+                      - Modified
+                      type: string
+                    uid:
+                      description: uid of the object as recorded when it was created.
+                      type: string
+                  required:
+                  - id
+                  type: object
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

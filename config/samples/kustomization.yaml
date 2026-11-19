@@ -1,0 +1,9 @@
+## Samples for the nettest.io API group.
+##
+## target-static.yaml and source-static.yaml pair up: the target declares a
+## literal address, the source runs one HTTP request against it. The dynamic
+## pair creates a backend and discovers its NodePort instead.
+resources:
+- target-static.yaml
+- target-nodeport.yaml
+- source-static.yaml

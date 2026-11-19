@@ -1,0 +1,41 @@
+# Build the http-executor binary.
+#
+# The executor is a separate image from the manager on purpose: it imports only
+# internal/{protocol,limits,cel,httpexec}, so it never drags controller-runtime
+# or client-go in, and nothing in it can reach a kubeconfig.
+#
+# Override BASE_IMAGE / RUNTIME_IMAGE to build from another registry, e.g.
+#   docker build -f Dockerfile.http-executor \
+#     --build-arg BASE_IMAGE=docker.io/library/golang:1.26 -t img .
+ARG BASE_IMAGE=golang:1.26
+ARG RUNTIME_IMAGE=scratch
+FROM ${BASE_IMAGE} AS builder
+ARG TARGETOS
+ARG TARGETARCH
+
+# The module proxy must be passed in: the builder image has no go env config,
+# and proxy.golang.org is unreachable from the build network here.
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
+
+WORKDIR /workspace
+COPY go.mod go.mod
+COPY go.sum go.sum
+RUN go mod download
+
+COPY . .
+
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -a -trimpath -ldflags="-s -w" -o http-executor ./cmd/http-executor
+
+# scratch is enough because the binary is fully static. The CA bundle is copied
+# in so that TLS verification against real targets keeps working; without it
+# every https case would fail with an unknown-authority error. Use
+# --build-arg RUNTIME_IMAGE=gcr.io/distroless/static:nonroot where reachable.
+FROM ${RUNTIME_IMAGE}
+WORKDIR /
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /workspace/http-executor /http-executor
+USER 65532:65532
+
+ENTRYPOINT ["/http-executor"]

@@ -1,0 +1,19 @@
+# A target with no provisioned resources: the address is a literal, so the
+# target becomes Ready as soon as the kubeconfig Secret is readable. This is the
+# "existing VIP / domain / port" case from the design document.
+apiVersion: nettest.io/v1alpha1
+kind: TestTarget
+metadata:
+  name: static-vip
+  namespace: network-tests
+spec:
+  connection:
+    name: target-kubeconfig
+    key: kubeconfig
+  namespace:
+    name: nettest-workload
+    mode: Existing
+  provisionTimeout: 5m
+  outputs:
+    baseURL:
+      expression: "'http://10.0.0.10:30900'"

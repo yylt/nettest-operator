@@ -1,0 +1,61 @@
+# Runs one request per case against the target's outputs.
+#
+# The executor container is owned by the operator: this template may size it and
+# add init containers, node selection or tolerations, but it cannot replace its
+# command, args or the run config volume.
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: static-vip-probe
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: source-kubeconfig
+      key: kubeconfig
+    namespace:
+      name: nettest-src
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      metadata:
+        labels:
+          nettest.io/role: source
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: static-vip
+    prepareTimeout: 5m
+    executionTimeout: 10m
+    cases:
+    - name: root-path
+      request:
+        method: GET
+        url: https://placeholder.invalid/
+        bindings:
+        - path: /url
+          expression: target.outputs.baseURL + '/'
+        timeout: 5s
+        parseJSON: false
+      repeat:
+        count: 5
+        interval: 1s
+      assertions:
+      - error == null
+      - response.status == 200
+      aggregateAssertions:
+      - results.all(r, r.error == null)
+      - results.filter(r, r.response.status == 200).size() >= 4
+  historyLimit: 3
+  retention:
+    # "0s" keeps the Job, its Pods and the run ConfigMap forever.
+    executionResourcesTTL: 24h
