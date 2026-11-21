@@ -1,0 +1,52 @@
+- op: replace
+  path: /metadata/name
+  value: agw-ai-prompt-caching
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-cache-backend
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      metadata:
+        name: nettest-cache-backend
+      spec:
+        ai:
+          provider:
+            anthropic: {}
+            host: placeholder.invalid
+            port: 8080
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Accepted' && c.status
+      == 'True' && c.observedGeneration == object.metadata.generation)
+    bindings:
+    - path: /spec/ai/provider/host
+      expression: resources["mock-service"].spec.clusterIP
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-prompt-cache
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-prompt-cache
+      spec:
+        targetRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: nettest-cache-backend
+        backend:
+          ai:
+            promptCaching:
+              cacheSystem: true
+              cacheMessages: true
+              cacheTools: true
+              minTokens: 0
+              cacheMessageOffset: 0
+    dependsOn:
+    - nettest-cache-backend
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))

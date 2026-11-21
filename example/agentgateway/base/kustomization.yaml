@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- target.yaml
+configMapGenerator:
+- name: agw-mock-script
+  namespace: network-tests
+  files:
+  - server.py=mock.py
+generatorOptions:
+  disableNameSuffixHash: true
+replacements:
+- source:
+    kind: ConfigMap
+    name: agw-mock-script
+    fieldPath: data.[server.py]
+  targets:
+  - select:
+      kind: TestTarget
+    fieldPaths:
+    - spec.resources.0.manifest.data.[server.py]

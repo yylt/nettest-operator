@@ -1,0 +1,48 @@
+- op: replace
+  path: /metadata/name
+  value: agw-retry
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-retry-backend
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      metadata:
+        name: nettest-retry-backend
+      spec:
+        static:
+          host: placeholder.invalid
+          port: 8080
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Accepted' && c.status
+      == 'True' && c.observedGeneration == object.metadata.generation)
+    bindings:
+    - path: /spec/static/host
+      expression: resources["mock-service"].spec.clusterIP
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-retry
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-retry
+      spec:
+        targetRefs:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          name: replace-retry-route
+        traffic:
+          retry:
+            attempts: 2
+            codes:
+            - 503
+            precondition: request.method == "GET"
+    dependsOn:
+    - nettest-retry-backend
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))

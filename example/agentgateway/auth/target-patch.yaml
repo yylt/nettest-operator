@@ -1,0 +1,83 @@
+- op: replace
+  path: /metadata/name
+  value: agw-auth
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-auth-backend
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      metadata:
+        name: nettest-auth-backend
+      spec:
+        static:
+          host: placeholder.invalid
+          port: 8080
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Accepted' && c.status
+      == 'True' && c.observedGeneration == object.metadata.generation)
+    bindings:
+    - path: /spec/static/host
+      expression: resources["mock-service"].spec.clusterIP
+- op: add
+  path: /spec/resources/-
+  value:
+    id: client-keys
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: nettest-client-keys
+        labels:
+          nettest-auth: client
+      data:
+        client: '{"keyHash": "sha256:f6be92128a2b5b303ccdf30043bc058763b49f598d600931a08d6e886ecfbc01"}'
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-backend-auth
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-backend-auth
+      spec:
+        targetRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: nettest-auth-backend
+        backend:
+          auth:
+            key: nettest-synthetic-backend
+    dependsOn:
+    - nettest-auth-backend
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-client-auth
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-client-auth
+      spec:
+        targetRefs:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          name: replace-auth-route
+        traffic:
+          apiKeyAuthentication:
+            mode: Strict
+            configMapSelector:
+              matchLabels:
+                nettest-auth: client
+    dependsOn:
+    - client-keys
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))

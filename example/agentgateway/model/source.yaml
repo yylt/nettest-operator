@@ -1,0 +1,73 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: agw-model
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+    namespace:
+      name: agw-model-source
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: agw-model
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: nettest-match
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - nettest-match
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/chat/completions'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: nettest-match
+          messages:
+          - role: user
+            content: test
+      assertions:
+      - error == null && response.status == 200
+      - response.json.choices[0].message.content.contains('\"model\":\"nettest-match\"')
+    - name: nettest-transform
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - nettest-transform
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/chat/completions'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: nettest-transform
+          messages:
+          - role: user
+            content: test
+      assertions:
+      - error == null && response.status == 200
+      - response.json.choices[0].message.content.contains('\"model\":\"upstream-rewritten\"')
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h

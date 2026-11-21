@@ -1,0 +1,63 @@
+- op: replace
+  path: /metadata/name
+  value: agw-model
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-model-match
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayModel
+      metadata:
+        name: nettest-model-match
+      spec:
+        parentRefs:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          name: replace-model-route
+        match:
+          model: nettest-match
+        provider: Custom
+        custom:
+          backendRef:
+            name: agw-mock
+            port: 8080
+          formats:
+          - type: Completions
+            path: /v1/chat/completions
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.parents) && object.status.parents.exists(p, p.conditions.exists(c, c.type == 'Accepted'
+      && c.status == 'True'))
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-model-transform
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayModel
+      metadata:
+        name: nettest-model-transform
+      spec:
+        parentRefs:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          name: replace-model-route
+        match:
+          model: nettest-transform
+        provider: Custom
+        custom:
+          backendRef:
+            name: agw-mock
+            port: 8080
+          formats:
+          - type: Completions
+            path: /v1/chat/completions
+        policies:
+          transformations:
+          - field: model
+            expression: '"upstream-rewritten"'
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.parents) && object.status.parents.exists(p, p.conditions.exists(c, c.type == 'Accepted'
+      && c.status == 'True'))

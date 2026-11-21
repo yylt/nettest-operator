@@ -1,0 +1,146 @@
+- op: replace
+  path: /metadata/name
+  value: agw-tls
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-tls-backend
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      metadata:
+        name: nettest-tls-backend
+      spec:
+        static:
+          host: placeholder.invalid
+          port: 8080
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Accepted' && c.status
+      == 'True' && c.observedGeneration == object.metadata.generation)
+    bindings:
+    - path: /spec/static/host
+      expression: resources["mock-service"].spec.clusterIP
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-tls-strict-backend
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      metadata:
+        name: nettest-tls-strict-backend
+      spec:
+        static:
+          host: placeholder.invalid
+          port: 8080
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Accepted' && c.status
+      == 'True' && c.observedGeneration == object.metadata.generation)
+    bindings:
+    - path: /spec/static/host
+      expression: resources["mock-service"].spec.clusterIP
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-tls-insecure
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-tls-insecure
+      spec:
+        targetRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: nettest-tls-backend
+        backend:
+          tls:
+            sni: nettest.mock
+            insecureSkipVerify: All
+    dependsOn:
+    - nettest-tls-backend
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-tls-strict
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-tls-strict
+      spec:
+        targetRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: nettest-tls-strict-backend
+        backend:
+          tls:
+            sni: nettest.mock
+    dependsOn:
+    - nettest-tls-strict-backend
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))
+- op: replace
+  path: /spec/resources/1/manifest/spec/containers/0
+  value:
+    name: mock
+    image: python:3.13.11-alpine3.23
+    command:
+    - python3
+    - -B
+    - /mock/server.py
+    ports:
+    - name: http
+      containerPort: 8080
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 96Mi
+    readinessProbe:
+      tcpSocket:
+        port: http
+      periodSeconds: 2
+    volumeMounts:
+    - name: code
+      mountPath: /mock
+      readOnly: true
+    - name: certs
+      mountPath: /certs
+      readOnly: true
+    env:
+    - name: TLS
+      value: 'true'
+- op: add
+  path: /spec/resources/1/manifest/spec/initContainers
+  value:
+  - name: certs
+    image: alpine/openssl:3.5.4
+    command:
+    - sh
+    - -ec
+    - openssl req -x509 -newkey rsa:2048 -nodes -keyout /certs/tls.key -out /certs/tls.crt -days 1 -subj /CN=nettest.mock
+      -addext subjectAltName=DNS:nettest.mock
+    volumeMounts:
+    - name: certs
+      mountPath: /certs
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 96Mi
+- op: add
+  path: /spec/resources/1/manifest/spec/volumes/-
+  value:
+    name: certs
+    emptyDir: {}

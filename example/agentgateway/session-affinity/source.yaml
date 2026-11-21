@@ -1,0 +1,93 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: agw-session-affinity
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+    namespace:
+      name: agw-session-affinity-source
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: agw-session-affinity
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: affinity-session-a
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Session-ID:
+          - session-a
+          X-Nettest-Request-ID:
+          - affinity-session-a
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/chat/completions'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: test
+          messages:
+          - role: user
+            content: test
+          stream: false
+      assertions:
+      - error == null && response.status == 200
+      - response.json.choices[0].message.content.contains('nettest-agentgateway')
+      - response.json.choices[0].message.content.contains('upstream-a') || response.json.choices[0].message.content.contains('upstream-b')
+      repeat:
+        count: 8
+        interval: 100ms
+      aggregateAssertions:
+      - size(results) == 8 && results.all(r, r.error == null && r.response.status == 200 && r.response.json.choices[0].message.content.contains('upstream-a'))
+        || size(results) == 8 && results.all(r, r.error == null && r.response.status == 200 && r.response.json.choices[0].message.content.contains('upstream-b'))
+    - name: affinity-session-b
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Session-ID:
+          - session-b
+          X-Nettest-Request-ID:
+          - affinity-session-b
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/chat/completions'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: test
+          messages:
+          - role: user
+            content: test
+          stream: false
+      assertions:
+      - error == null && response.status == 200
+      - response.json.choices[0].message.content.contains('nettest-agentgateway')
+      - response.json.choices[0].message.content.contains('upstream-a') || response.json.choices[0].message.content.contains('upstream-b')
+      repeat:
+        count: 8
+        interval: 100ms
+      aggregateAssertions:
+      - size(results) == 8 && results.all(r, r.error == null && r.response.status == 200 && r.response.json.choices[0].message.content.contains('upstream-a'))
+        || size(results) == 8 && results.all(r, r.error == null && r.response.status == 200 && r.response.json.choices[0].message.content.contains('upstream-b'))
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h

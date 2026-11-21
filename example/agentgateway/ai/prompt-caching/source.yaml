@@ -1,0 +1,128 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: agw-ai-prompt-caching
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+    namespace:
+      name: agw-ai-prompt-caching-source
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: agw-ai-prompt-caching
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: cache-auto-markers
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          anthropic-version:
+          - '2023-06-01'
+          X-Nettest-Request-ID:
+          - cache-auto-markers
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/messages'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: claude-sonnet-4
+          max_tokens: 32
+          stream: false
+          system:
+          - type: text
+            text: system marker
+          messages:
+          - role: user
+            content:
+            - type: text
+              text: first
+          - role: assistant
+            content:
+            - type: text
+              text: history
+          - role: user
+            content:
+            - type: text
+              text: last
+          tools:
+          - name: lookup
+            description: test
+            input_schema:
+              type: object
+              properties: {}
+      assertions:
+      - error == null && response.status == 200
+      - response.json.content[0].text.contains('nettest-agentgateway')
+      - response.json.content[0].text.contains('"cache_system":true')
+      - response.json.content[0].text.contains('"cache_history":true')
+      - response.json.content[0].text.contains('"cache_last":false')
+      - response.json.content[0].text.contains('"cache_tools":true')
+    - name: cache-client-precedence
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          anthropic-version:
+          - '2023-06-01'
+          X-Nettest-Request-ID:
+          - cache-client-precedence
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/messages'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: claude-sonnet-4
+          max_tokens: 32
+          stream: false
+          system:
+          - type: text
+            text: system marker
+          messages:
+          - role: user
+            content:
+            - type: text
+              text: first
+          - role: assistant
+            content:
+            - type: text
+              text: history
+          - role: user
+            content:
+            - type: text
+              text: last
+              cache_control:
+                type: ephemeral
+          tools:
+          - name: lookup
+            description: test
+            input_schema:
+              type: object
+              properties: {}
+      assertions:
+      - error == null && response.status == 200
+      - response.json.content[0].text.contains('"cache_system":false')
+      - response.json.content[0].text.contains('"cache_history":false')
+      - response.json.content[0].text.contains('"cache_last":true')
+      - response.json.content[0].text.contains('"cache_tools":false')
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h

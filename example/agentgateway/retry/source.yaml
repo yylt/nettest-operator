@@ -1,0 +1,103 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: agw-retry
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+    namespace:
+      name: agw-retry-source
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: agw-retry
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: retry-once
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Mock-Mode:
+          - retry-once
+          X-Nettest-Request-ID:
+          - retry-once
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: true
+      assertions:
+      - error == null && response.status == 200
+      - response.json.mock == 'nettest-agentgateway'
+      - response.json.attempt == 2.0
+    - name: retry-exhausted
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Mock-Mode:
+          - always-503
+          X-Nettest-Request-ID:
+          - retry-exhausted
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: true
+      assertions:
+      - error == null && response.status == 503
+      - response.json.mock == 'nettest-agentgateway' && response.json.attempt == 3.0
+    - name: retry-not-listed
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Mock-Mode:
+          - not-retriable
+          X-Nettest-Request-ID:
+          - retry-not-listed
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: true
+      assertions:
+      - error == null && response.status == 400
+      - response.json.mock == 'nettest-agentgateway' && response.json.attempt == 1.0
+    - name: retry-precondition-false
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Mock-Mode:
+          - retry-once
+          X-Nettest-Request-ID:
+          - retry-precondition-false
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: true
+        json: {}
+      assertions:
+      - error == null && response.status == 503
+      - response.json.attempt == 1.0
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h

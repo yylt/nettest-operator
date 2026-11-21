@@ -1,0 +1,75 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: agw-ai-prompt-guard
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+    namespace:
+      name: agw-ai-prompt-guard-source
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: agw-ai-prompt-guard
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: guard-allow
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - guard-allow
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/chat/completions'
+        timeout: 10s
+        parseJSON: true
+        json:
+          model: test
+          messages:
+          - role: user
+            content: safe request
+          stream: false
+      assertions:
+      - error == null && response.status == 200
+      - response.json.choices[0].message.content.contains('nettest-agentgateway')
+    - name: guard-reject
+      request:
+        method: POST
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - guard-reject
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/v1/chat/completions'
+        timeout: 10s
+        parseJSON: false
+        json:
+          model: test
+          messages:
+          - role: user
+            content: DENY_ME
+          stream: false
+      assertions:
+      - error == null && response.status == 403
+      - response.body == 'NETTEST_PROMPT_DENIED'
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h

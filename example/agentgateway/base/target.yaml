@@ -1,0 +1,84 @@
+apiVersion: nettest.io/v1alpha1
+kind: TestTarget
+metadata:
+  name: agw-placeholder
+  namespace: network-tests
+spec:
+  connection:
+    name: target-kubeconfig
+  namespace:
+    name: replace-route-namespace
+    mode: Existing
+  provisionTimeout: 10m
+  resources:
+  - id: mock-code
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: agw-mock-code
+      data:
+        server.py: replaced-by-kustomize
+  - id: mock-pod
+    manifest:
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: agw-mock
+        labels:
+          app: agw-policy-mock
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - name: mock
+          image: python:3.13.11-alpine3.23
+          command:
+          - python3
+          - -B
+          - /mock/server.py
+          ports:
+          - name: http
+            containerPort: 8080
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 2
+          volumeMounts:
+          - name: code
+            mountPath: /mock
+            readOnly: true
+        volumes:
+        - name: code
+          configMap:
+            name: agw-mock-code
+    dependsOn:
+    - mock-code
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Ready' && c.status
+      == 'True')
+  - id: mock-service
+    manifest:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: agw-mock
+      spec:
+        selector:
+          app: agw-policy-mock
+        ports:
+        - name: http
+          port: 8080
+          targetPort: http
+    dependsOn:
+    - mock-pod
+  outputs:
+    gatewayURL:
+      expression: '''http://replace-gateway-address:8080'''
+    mockUID:
+      expression: resources["mock-pod"].metadata.uid

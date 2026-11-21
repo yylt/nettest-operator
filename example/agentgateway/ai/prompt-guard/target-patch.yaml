@@ -1,0 +1,57 @@
+- op: replace
+  path: /metadata/name
+  value: agw-ai-prompt-guard
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-guard-backend
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      metadata:
+        name: nettest-guard-backend
+      spec:
+        ai:
+          provider:
+            openai: {}
+            host: placeholder.invalid
+            port: 8080
+    dependsOn:
+    - mock-service
+    readyWhen: has(object.status.conditions) && object.status.conditions.exists(c, c.type == 'Accepted' && c.status
+      == 'True' && c.observedGeneration == object.metadata.generation)
+    bindings:
+    - path: /spec/ai/provider/host
+      expression: resources["mock-service"].spec.clusterIP
+- op: add
+  path: /spec/resources/-
+  value:
+    id: nettest-prompt-guard
+    manifest:
+      apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      metadata:
+        name: nettest-prompt-guard
+      spec:
+        targetRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: nettest-guard-backend
+        backend:
+          ai:
+            promptGuard:
+              request:
+              - scope:
+                - Messages
+                regex:
+                  action: Reject
+                  matches:
+                  - DENY_ME
+                response:
+                  statusCode: 403
+                  message: NETTEST_PROMPT_DENIED
+    dependsOn:
+    - nettest-guard-backend
+    readyWhen: has(object.status.ancestors) && object.status.ancestors.exists(a, a.conditions.exists(c, c.type ==
+      'Accepted' && c.status == 'True' && c.observedGeneration == object.metadata.generation) && a.conditions.exists(c,
+      c.type == 'Attached' && c.status == 'True'))

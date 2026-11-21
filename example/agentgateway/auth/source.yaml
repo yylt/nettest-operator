@@ -1,0 +1,83 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: agw-auth
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+    namespace:
+      name: agw-auth-source
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: agw-auth
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: auth-valid
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          Authorization:
+          - Bearer nettest-synthetic-client
+          X-Mock-Mode:
+          - auth
+          X-Nettest-Request-ID:
+          - auth-valid
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: true
+      assertions:
+      - error == null && response.status == 200
+      - response.json.auth_ok == true
+      - response.json.mock == 'nettest-agentgateway'
+    - name: auth-missing
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - auth-missing
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: false
+      assertions:
+      - error == null && response.status == 401
+    - name: auth-invalid
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          Authorization:
+          - Bearer nettest-invalid
+          X-Nettest-Request-ID:
+          - auth-invalid
+        bindings:
+        - path: /url
+          expression: target.outputs.gatewayURL + '/nettest'
+        timeout: 10s
+        parseJSON: false
+      assertions:
+      - error == null && response.status == 401
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h
