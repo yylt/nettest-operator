@@ -1,0 +1,256 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base
+patches:
+- target:
+    kind: HTTPSource
+    name: net-matrix-external
+  patch: |
+    - op: add
+      path: /spec/test/cases/-
+      value:
+        assertions:
+        - error == null && response.status == 200 && response.json.pod == 'matrix-p' &&
+          response.json.node != '' && response.json.host_network == false && response.json.source_ip
+          != '' && response.json.request_id == 'N09-P'
+        - error == null && response.json.node == 'replace-node-a'
+        name: N09-P
+        repeat:
+          count: 3
+          interval: 1s
+        request:
+          bindings:
+          - expression: '''http://'' + target.outputs.vip + '':'' + target.outputs.pNodePort
+              + ''/'''
+            path: /url
+          headers:
+            X-Nettest-Request-ID:
+            - N09-P
+          method: GET
+          parseJSON: true
+          timeout: 5s
+          url: http://placeholder.invalid/
+    - op: add
+      path: /spec/test/cases/-
+      value:
+        assertions:
+        - error == null && response.status == 200 && response.json.pod == 'matrix-p' &&
+          response.json.node != '' && response.json.host_network == false && response.json.source_ip
+          != '' && response.json.request_id == 'N10-P'
+        - error == null && response.json.node == 'replace-node-a'
+        name: N10-P
+        repeat:
+          count: 3
+          interval: 1s
+        request:
+          bindings:
+          - expression: '''http://'' + target.outputs.fip + '':'' + target.outputs.pNodePort
+              + ''/'''
+            path: /url
+          headers:
+            X-Nettest-Request-ID:
+            - N10-P
+          method: GET
+          parseJSON: true
+          timeout: 5s
+          url: http://placeholder.invalid/
+    - op: add
+      path: /spec/test/cases/-
+      value:
+        assertions:
+        - error == null && response.status == 200 && response.json.pod == 'matrix-h' &&
+          response.json.node != '' && response.json.host_network == true && response.json.source_ip
+          != '' && response.json.request_id == 'N09-H'
+        - error == null && response.json.node == 'replace-node-a'
+        name: N09-H
+        repeat:
+          count: 3
+          interval: 1s
+        request:
+          bindings:
+          - expression: '''http://'' + target.outputs.vip + '':'' + target.outputs.hNodePort
+              + ''/'''
+            path: /url
+          headers:
+            X-Nettest-Request-ID:
+            - N09-H
+          method: GET
+          parseJSON: true
+          timeout: 5s
+          url: http://placeholder.invalid/
+    - op: add
+      path: /spec/test/cases/-
+      value:
+        assertions:
+        - error == null && response.status == 200 && response.json.pod == 'matrix-h' &&
+          response.json.node != '' && response.json.host_network == true && response.json.source_ip
+          != '' && response.json.request_id == 'N10-H'
+        - error == null && response.json.node == 'replace-node-a'
+        name: N10-H
+        repeat:
+          count: 3
+          interval: 1s
+        request:
+          bindings:
+          - expression: '''http://'' + target.outputs.fip + '':'' + target.outputs.hNodePort
+              + ''/'''
+            path: /url
+          headers:
+            X-Nettest-Request-ID:
+            - N10-H
+          method: GET
+          parseJSON: true
+          timeout: 5s
+          url: http://placeholder.invalid/
+- target:
+    kind: HTTPSource
+    name: net-matrix-h-a
+  patch: |
+    - op: add
+      path: /spec/test/cases/-
+      value:
+        assertions:
+        - error == null && response.status == 200 && response.json.pod == 'matrix-p' &&
+          response.json.node != '' && response.json.host_network == false && response.json.source_ip
+          != '' && response.json.request_id == 'N12-P'
+        - error == null && response.json.node == 'replace-node-a'
+        name: N12-P
+        repeat:
+          count: 3
+          interval: 1s
+        request:
+          bindings:
+          - expression: '''http://'' + target.outputs.vip + '':'' + target.outputs.pNodePort
+              + ''/'''
+            path: /url
+          headers:
+            X-Nettest-Request-ID:
+            - N12-P
+          method: GET
+          parseJSON: true
+          timeout: 5s
+          url: http://placeholder.invalid/
+    - op: add
+      path: /spec/test/cases/-
+      value:
+        assertions:
+        - error == null && response.status == 200 && response.json.pod == 'matrix-h' &&
+          response.json.node != '' && response.json.host_network == true && response.json.source_ip
+          != '' && response.json.request_id == 'N12-H'
+        - error == null && response.json.node == 'replace-node-a'
+        name: N12-H
+        repeat:
+          count: 3
+          interval: 1s
+        request:
+          bindings:
+          - expression: '''http://'' + target.outputs.vip + '':'' + target.outputs.hNodePort
+              + ''/'''
+            path: /url
+          headers:
+            X-Nettest-Request-ID:
+            - N12-H
+          method: GET
+          parseJSON: true
+          timeout: 5s
+          url: http://placeholder.invalid/
+replacements:
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeA
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.resources.[id=backend-p].manifest.spec.nodeSelector.[kubernetes.io/hostname]
+    - spec.resources.[id=backend-h].manifest.spec.nodeSelector.[kubernetes.io/hostname]
+  - select:
+      kind: HTTPSource
+      name: net-matrix-p-a
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+  - select:
+      kind: HTTPSource
+      name: net-matrix-h-a
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeB
+  targets:
+  - select:
+      kind: HTTPSource
+      name: net-matrix-p-b
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+  - select:
+      kind: HTTPSource
+      name: net-matrix-h-b
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.externalNode
+  targets:
+  - select:
+      kind: HTTPSource
+      name: net-matrix-external
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeAExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeA.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeBExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeB.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeAIPExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeAIP.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeBIPExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeBIP.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeAName
+  targets:
+  - select:
+      kind: HTTPSource
+    fieldPaths:
+    - spec.test.cases.*.assertions.1
+    options:
+      delimiter: ''''
+      index: 1

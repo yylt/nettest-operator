@@ -1,0 +1,128 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base
+patches:
+- target:
+    kind: TestTarget
+    name: net-matrix
+  patch: |
+    - op: replace
+      path: /spec/resources/2/manifest/spec/externalTrafficPolicy
+      value: Local
+    - op: replace
+      path: /spec/resources/4/manifest/spec/externalTrafficPolicy
+      value: Local
+- target:
+    kind: HTTPSource
+    name: net-matrix-external
+  patch: |
+    - op: replace
+      path: /spec/test/cases/0/assertions
+      value:
+      - error != null
+      - error != null || response.json.node == 'replace-node-a'
+    - op: replace
+      path: /spec/test/cases/2/assertions
+      value:
+      - error != null
+      - error != null || response.json.node == 'replace-node-a'
+replacements:
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeA
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.resources.[id=backend-p].manifest.spec.nodeSelector.[kubernetes.io/hostname]
+    - spec.resources.[id=backend-h].manifest.spec.nodeSelector.[kubernetes.io/hostname]
+  - select:
+      kind: HTTPSource
+      name: net-matrix-p-a
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+  - select:
+      kind: HTTPSource
+      name: net-matrix-h-a
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeB
+  targets:
+  - select:
+      kind: HTTPSource
+      name: net-matrix-p-b
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+  - select:
+      kind: HTTPSource
+      name: net-matrix-h-b
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.externalNode
+  targets:
+  - select:
+      kind: HTTPSource
+      name: net-matrix-external
+    fieldPaths:
+    - spec.environment.jobTemplate.spec.template.spec.nodeSelector.[kubernetes.io/hostname]
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeAExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeA.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeBExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeB.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeAIPExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeAIP.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeBIPExpression
+  targets:
+  - select:
+      kind: TestTarget
+      name: net-matrix
+    fieldPaths:
+    - spec.outputs.nodeBIP.expression
+- source:
+    kind: ConfigMap
+    name: net-matrix-settings
+    fieldPath: data.nodeAName
+  targets:
+  - select:
+      kind: HTTPSource
+    fieldPaths:
+    - spec.test.cases.*.assertions.1
+    options:
+      delimiter: ''''
+      index: 1

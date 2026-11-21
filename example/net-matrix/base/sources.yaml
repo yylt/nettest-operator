@@ -1,0 +1,802 @@
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: net-matrix-p-a
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+      key: kubeconfig
+    namespace:
+      name: net-matrix-src-p-a
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              kubernetes.io/hostname: replace-node-a
+            hostNetwork: false
+            dnsPolicy: ClusterFirst
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: net-matrix
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: N01-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N01-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pIP + '':'' + target.outputs.pPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N01-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N04-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N04-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N04-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N05-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N05-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N05-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N01-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N01-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hIP + '':'' + target.outputs.hPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N01-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N04-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N04-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N04-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N05-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N05-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N05-H'
+      - error == null && response.json.node == 'replace-node-a'
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h
+---
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: net-matrix-p-b
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+      key: kubeconfig
+    namespace:
+      name: net-matrix-src-p-b
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              kubernetes.io/hostname: replace-node-b
+            hostNetwork: false
+            dnsPolicy: ClusterFirst
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: net-matrix
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: N02-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N02-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pIP + '':'' + target.outputs.pPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N02-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N04-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N04-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N04-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N05-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N05-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N05-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N02-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N02-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hIP + '':'' + target.outputs.hPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N02-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N04-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N04-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N04-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N05-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N05-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N05-H'
+      - error == null && response.json.node == 'replace-node-a'
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h
+---
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: net-matrix-h-a
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+      key: kubeconfig
+    namespace:
+      name: net-matrix-src-h-a
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              kubernetes.io/hostname: replace-node-a
+            hostNetwork: true
+            dnsPolicy: ClusterFirstWithHostNet
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: net-matrix
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: N03-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N03-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pIP + '':'' + target.outputs.pPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N03-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-clusterip-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-clusterip-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N06-clusterip-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-dns-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-dns-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N06-dns-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N11-localhost-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N11-localhost-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + ''127.0.0.1'' + '':'' + target.outputs.pNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N11-localhost-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N11-nodeip-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N11-nodeip-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.nodeAIP + '':'' + target.outputs.pNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N11-nodeip-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N03-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N03-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hIP + '':'' + target.outputs.hPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N03-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-clusterip-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-clusterip-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N06-clusterip-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-dns-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-dns-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N06-dns-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N11-localhost-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N11-localhost-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + ''127.0.0.1'' + '':'' + target.outputs.hNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N11-localhost-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N11-nodeip-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N11-nodeip-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.nodeAIP + '':'' + target.outputs.hNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N11-nodeip-H'
+      - error == null && response.json.node == 'replace-node-a'
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h
+---
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: net-matrix-h-b
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: target-kubeconfig
+      key: kubeconfig
+    namespace:
+      name: net-matrix-src-h-b
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              kubernetes.io/hostname: replace-node-b
+            hostNetwork: true
+            dnsPolicy: ClusterFirstWithHostNet
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: net-matrix
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: N03-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N03-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pIP + '':'' + target.outputs.pPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N03-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-clusterip-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-clusterip-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N06-clusterip-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-dns-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-dns-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.pDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N06-dns-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N03-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N03-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hIP + '':'' + target.outputs.hPort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N03-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-clusterip-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-clusterip-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hClusterIP + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N06-clusterip-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N06-dns-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N06-dns-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.hDNS + '':'' + ''80'' + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N06-dns-H'
+      - error == null && response.json.node == 'replace-node-a'
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h
+---
+apiVersion: nettest.io/v1alpha1
+kind: HTTPSource
+metadata:
+  name: net-matrix-external
+  namespace: network-tests
+spec:
+  environment:
+    connection:
+      name: external-kubeconfig
+      key: kubeconfig
+    namespace:
+      name: net-matrix-src-external
+      mode: Create
+      dedicated: true
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              kubernetes.io/hostname: replace-external-node
+            hostNetwork: true
+            dnsPolicy: ClusterFirstWithHostNet
+            executorResources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+  test:
+    targetRef:
+      name: net-matrix
+    prepareTimeout: 10m
+    executionTimeout: 10m
+    cases:
+    - name: N07-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N07-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.nodeBIP + '':'' + target.outputs.pNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N07-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N08-P
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N08-P
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.nodeAIP + '':'' + target.outputs.pNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-p' && response.json.node != '' &&
+        response.json.host_network == false && response.json.source_ip != '' && response.json.request_id == 'N08-P'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N07-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N07-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.nodeBIP + '':'' + target.outputs.hNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N07-H'
+      - error == null && response.json.node == 'replace-node-a'
+    - name: N08-H
+      request:
+        method: GET
+        url: http://placeholder.invalid/
+        headers:
+          X-Nettest-Request-ID:
+          - N08-H
+        bindings:
+        - path: /url
+          expression: '''http://'' + target.outputs.nodeAIP + '':'' + target.outputs.hNodePort + ''/'''
+        timeout: 5s
+        parseJSON: true
+      repeat:
+        count: 3
+        interval: 1s
+      assertions:
+      - error == null && response.status == 200 && response.json.pod == 'matrix-h' && response.json.node != '' &&
+        response.json.host_network == true && response.json.source_ip != '' && response.json.request_id == 'N08-H'
+      - error == null && response.json.node == 'replace-node-a'
+  historyLimit: 3
+  retention:
+    executionResourcesTTL: 24h

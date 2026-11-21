@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: net-matrix-settings
+  namespace: network-tests
+data:
+  nodeA: replace-node-a
+  nodeB: replace-node-b
+  externalNode: replace-external-node
+  nodeAExpression: '''replace-node-a'''
+  nodeBExpression: '''replace-node-b'''
+  nodeAIPExpression: '''192.0.2.10'''
+  nodeBIPExpression: '''192.0.2.11'''
+  nodeAName: replace-node-a

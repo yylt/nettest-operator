@@ -1,0 +1,242 @@
+apiVersion: nettest.io/v1alpha1
+kind: TestTarget
+metadata:
+  name: net-matrix
+  namespace: network-tests
+spec:
+  connection:
+    name: target-kubeconfig
+    key: kubeconfig
+  namespace:
+    name: net-matrix-target
+    mode: Create
+    dedicated: true
+  provisionTimeout: 10m
+  resources:
+  - id: probe-code
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: matrix-probe-code
+      data:
+        probe.py: |
+          import json
+          import os
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = json.dumps({
+                      "pod": os.environ["POD_NAME"],
+                      "node": os.environ["NODE_NAME"],
+                      "host_network": os.environ["HOST_NETWORK"] == "true",
+                      "source_ip": self.client_address[0],
+                      "request_id": self.headers.get("X-Nettest-Request-ID", "")[:128],
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+              def log_message(self, *args):
+                  pass
+
+          if __name__ == "__main__":
+              ThreadingHTTPServer(("0.0.0.0", int(os.environ["PORT"])), Handler).serve_forever()
+  - id: backend-p
+    dependsOn:
+    - probe-code
+    manifest:
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: matrix-p
+        labels:
+          app: matrix-p
+      spec:
+        nodeSelector:
+          kubernetes.io/hostname: replace-node-a
+        hostNetwork: false
+        dnsPolicy: ClusterFirst
+        automountServiceAccountToken: false
+        containers:
+        - name: probe
+          image: python:3.13.11-alpine3.23
+          command:
+          - python3
+          - -B
+          - /probe/probe.py
+          env:
+          - name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+          - name: NODE_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
+          - name: HOST_NETWORK
+            value: 'false'
+          - name: PORT
+            value: '18080'
+          ports:
+          - name: http
+            containerPort: 18080
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 2
+          volumeMounts:
+          - name: code
+            mountPath: /probe
+            readOnly: true
+        volumes:
+        - name: code
+          configMap:
+            name: matrix-probe-code
+    readyWhen: has(object.status.podIP) && has(object.status.conditions) && object.status.conditions.exists(c, c.type
+      == 'Ready' && c.status == 'True')
+  - id: service-p
+    dependsOn:
+    - backend-p
+    manifest:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: matrix-p
+      spec:
+        type: NodePort
+        externalTrafficPolicy: Cluster
+        selector:
+          app: matrix-p
+        ports:
+        - name: http
+          port: 80
+          targetPort: 18080
+          nodePort: 0
+    readyWhen: has(object.spec.clusterIP) && object.spec.clusterIP != "" && object.spec.ports[0].nodePort > 0
+  - id: backend-h
+    dependsOn:
+    - probe-code
+    manifest:
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: matrix-h
+        labels:
+          app: matrix-h
+      spec:
+        nodeSelector:
+          kubernetes.io/hostname: replace-node-a
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        automountServiceAccountToken: false
+        containers:
+        - name: probe
+          image: python:3.13.11-alpine3.23
+          command:
+          - python3
+          - -B
+          - /probe/probe.py
+          env:
+          - name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+          - name: NODE_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
+          - name: HOST_NETWORK
+            value: 'true'
+          - name: PORT
+            value: '18081'
+          ports:
+          - name: http
+            containerPort: 18081
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 2
+          volumeMounts:
+          - name: code
+            mountPath: /probe
+            readOnly: true
+        volumes:
+        - name: code
+          configMap:
+            name: matrix-probe-code
+    readyWhen: has(object.status.podIP) && has(object.status.conditions) && object.status.conditions.exists(c, c.type
+      == 'Ready' && c.status == 'True')
+  - id: service-h
+    dependsOn:
+    - backend-h
+    manifest:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: matrix-h
+      spec:
+        type: NodePort
+        externalTrafficPolicy: Cluster
+        selector:
+          app: matrix-h
+        ports:
+        - name: http
+          port: 80
+          targetPort: 18081
+          nodePort: 0
+    readyWhen: has(object.spec.clusterIP) && object.spec.clusterIP != "" && object.spec.ports[0].nodePort > 0
+  outputs:
+    pIP:
+      expression: resources["backend-p"].status.podIP
+    pPort:
+      expression: '''18080'''
+    pClusterIP:
+      expression: resources["service-p"].spec.clusterIP
+    pNodePort:
+      expression: string(resources["service-p"].spec.ports[0].nodePort)
+    pDNS:
+      expression: '''matrix-p.net-matrix-target.svc'''
+    hIP:
+      expression: resources["backend-h"].status.podIP
+    hPort:
+      expression: '''18081'''
+    hClusterIP:
+      expression: resources["service-h"].spec.clusterIP
+    hNodePort:
+      expression: string(resources["service-h"].spec.ports[0].nodePort)
+    hDNS:
+      expression: '''matrix-h.net-matrix-target.svc'''
+    nodeA:
+      expression: '''replace-node-a'''
+    nodeB:
+      expression: '''replace-node-b'''
+    nodeAIP:
+      expression: '''192.0.2.10'''
+    nodeBIP:
+      expression: '''192.0.2.11'''
+    vip:
+      expression: '''192.0.2.20'''
+    fip:
+      expression: '''198.51.100.20'''

@@ -1,365 +1,136 @@
-# nettest-operator - AI Agent Guide
+# nettest-operator 智能体指南
 
-## Project Structure
+## 项目概览（Project overview）
 
-**This project ships two binaries in one repo, single API group:**
-```
-cmd/operator/main.go           Manager entry -> bin/manager (registers both controllers)
-cmd/http-executor/main.go      Job-side executor -> bin/http-executor
-api/v1alpha1/*_types.go        CRD schemas (TestTarget, HTTPSource) + markers
-api/v1alpha1/zz_generated.*    Auto-generated (DO NOT EDIT)
-internal/controller/*          testtarget_controller.go, httpsource_controller.go
-internal/plan/*                Manifest DAG build + validation
-internal/provision/*           Remote apply/refresh/observe + JSON pointer + namespace
-internal/remote/*              discovery + RESTMapper, client pool, ownership ledger
-internal/cel/*                 Shared CEL environment (also used by the executor)
-internal/httpexec/*            HTTP client + assertion runner (executor only)
-internal/protocol/*            run.json / NETTEST_RESULT wire format (shared)
-internal/source/*              run config, Job building, result parsing
-internal/limits/*              Frozen numeric limits
-internal/cond/*                Condition + digest helpers
-config/crd/bases/*             Generated CRDs (DO NOT EDIT)
-config/rbac/role.yaml          Generated RBAC (DO NOT EDIT)
-config/samples/*               Example CRs (edit these)
-Dockerfile                     Manager image
-Dockerfile.http-executor       Executor image
-Makefile                       Build/test/deploy commands
-PROJECT                        Kubebuilder metadata Auto-generated (DO NOT EDIT)
-```
+本项目是独立的 Go Kubernetes 网络测试 Operator：从 Secret 读取 kubeconfig，在指定集群创建被测资源，再在执行集群启动 Job，发送真实 HTTP/HTTPS 请求并断言结果
 
-**Dependency boundary:** `cmd/http-executor` must NOT import `api/` or anything that
-pulls in client-go. It may import only `internal/{protocol,limits,cel,httpexec}`
-(plus stdlib). This keeps the executor image small and means executor code has no
-path to a kubeconfig at all. Check with:
-`go list -deps ./cmd/http-executor | grep -c client-go` → must be 0.
+- API：`nettest.io/v1alpha1`，包含 namespace 级 `TestTarget` 和 `HTTPSource`；二者通过同 namespace 的 `targetRef` 关联。
+- `TestTarget`：准备被测资源、观察就绪状态、导出 `status.outputs`。
+- `HTTPSource`：配置执行环境与用例，启动执行器 Job，将结果写入 `status.history`。
 
-The single-group layout above is what this project uses; the multi-group material
-below is kept only as scaffold reference and does not apply here.
+| 位置 | 职责 |
+|---|---|
+| `cmd/operator` | manager 入口，产物 `bin/manager` |
+| `cmd/http-executor` | Job 内执行器，产物 `bin/http-executor` |
+| `api/v1alpha1` | API 类型与 Kubebuilder markers |
+| `internal/controller` | 两类 CR 的 reconcile 流程 |
+| `internal/plan`、`internal/provision`、`internal/remote` | 资源依赖图、远端操作、客户端池与所有权 ledger |
+| `internal/source` | 运行配置、Job 构造与结果解析 |
+| `internal/httpexec`、`internal/cel` | HTTP 请求、CEL 断言 |
+| `internal/protocol`、`internal/limits`、`internal/cond` | 执行协议、限额、Condition 与摘要辅助函数 |
+| `config` | CRD、RBAC、部署配置与示例 |
+| `Dockerfile`、`Dockerfile.http-executor` | manager 与执行器镜像 |
 
-**Multi-group layout** (for projects with multiple API groups):
-```
-api/<group>/<version>/*_types.go       CRD schemas by group
-internal/controller/<group>/*          Controllers by group
-internal/webhook/<group>/<version>/*   Webhooks by group and version (if present)
-```
+执行器容器名固定为 `executor`，配置路径固定为 `/etc/nettest/run.json`。
 
-Multi-group layout organizes APIs by group name (e.g., `batch`, `apps`). Check the `PROJECT` file for `multigroup: true`.
+## 构建与测试命令（Build and test commands）
 
-**To convert to multi-group layout:**
-1. Run: `kubebuilder edit --multigroup=true`
-2. Move APIs: `mkdir -p api/<group> && mv api/<version> api/<group>/`
-3. Move controllers: `mkdir -p internal/controller/<group> && mv internal/controller/*.go internal/controller/<group>/`
-4. Move webhooks (if present): `mkdir -p internal/webhook/<group> && mv internal/webhook/<version> internal/webhook/<group>/`
-5. Update import paths in all files
-6. Fix `path` in `PROJECT` file for each resource
-7. Update test suite CRD paths (add one more `..` to relative paths)
-
-## Critical Rules
-
-### Never Edit These (Auto-Generated)
-- `config/crd/bases/*.yaml` - from `make manifests`
-- `config/rbac/role.yaml` - from `make manifests`
-- `config/webhook/manifests.yaml` - from `make manifests`
-- `**/zz_generated.*.go` - from `make generate`
-- `PROJECT` - from `kubebuilder [OPTIONS]`
-
-### Never Remove Scaffold Markers
-Do NOT delete `// +kubebuilder:scaffold:*` comments. CLI injects code at these markers.
-
-### Keep Project Structure
-Do not move files around. The CLI expects files in specific locations.
-
-### Always Use CLI Commands
-Always use `kubebuilder create api` and `kubebuilder create webhook` to scaffold. Do NOT create files manually.
-
-### There Is No envtest Here
-`make test` does NOT use envtest: the kubebuilder test assets
-(`storage.googleapis.com/kubebuilder-tools/`) are unreachable from this network
-(HTTP 403). Do not add `suite_test.go` back, and do not make `test` depend on
-`setup-envtest`.
-
-Tests are: fake client (`k8s.io/client-go/kubernetes/fake`) for the typed remote
-API, `httptest` for the HTTP executor, and offline YAML/CRD validation. The full
-reconcile loop therefore has no automated coverage — it is verified on a real
-cluster instead. When you add behaviour, add a unit test at the package boundary
-you changed, and state explicitly in the PR/summary what remains cluster-only.
-
-### Never Weaken These Invariants
-- `spec.environment` (HTTPSource) and the whole `spec` (TestTarget) are immutable,
-  enforced by a digest in status at reconcile time. No webhook exists.
-- Ownership is proven by the ledger PLUS a UID comparison. A marker alone or a
-  ledger alone is not enough: never adopt, never repair, never recreate a deleted
-  object, never delete on UID mismatch.
-- A failed request makes assertions **Failed**, not Error. An unwritable
-  expression is Error. Preserve this distinction.
-- Results are read once, from a terminal Pod, and every record's run id, source
-  UID, digest and sequence is validated. Never fabricate results.
-- Over-limit input is rejected, never silently truncated.
-
-## After Making Changes
-
-**After editing `*_types.go` or markers:**
-```
-make manifests  # Regenerate CRDs/RBAC from markers
-make generate   # Regenerate DeepCopy methods
-```
-Then re-apply the CRDs to a live cluster to confirm the API server accepts them —
-several real defects here were only visible that way (a negative TTL was accepted
-until a CRD `pattern` was added; a `Create`-mode namespace was rejected by its own
-operator on the second reconcile).
-
-**After editing `*.go` files:**
-```
-make lint-fix   # Auto-fix code style
-make test       # Run unit tests
-```
-
-## CLI Commands Cheat Sheet
-
-### Create API (your own types)
-```bash
-kubebuilder create api --group <group> --version <version> --kind <Kind>
-```
-
-### Deploy Image Plugin (scaffold to deploy/manage ANY container image)
-
-Generate a controller that deploys and manages a container image (nginx, redis, memcached, your app, etc.):
+以下命令均在本仓库根目录执行。Go 版本以 `go.mod` 为准，当前为 Go 1.26.0；辅助工具版本由 Makefile 固定，缺失时会下载到 `bin/`。
 
 ```bash
-# Example: deploying memcached
-kubebuilder create api --group example.com --version v1alpha1 --kind Memcached \
-  --image=memcached:alpine \
-  --plugins=deploy-image.go.kubebuilder.io/v1-alpha
-```
+# 不生成文件的基本构建与单元测试
+go build ./...
+go test ./...
 
-Scaffolds good-practice code: reconciliation logic, status conditions, finalizers, RBAC. Use as a reference implementation.
-
-
-### Create Webhooks
-```bash
-# Validation + defaulting
-kubebuilder create webhook --group <group> --version <version> --kind <Kind> \
-  --defaulting --programmatic-validation
-
-# Conversion webhook (for multi-version APIs)
-kubebuilder create webhook --group <group> --version v1 --kind <Kind> \
-  --conversion --spoke v2
-```
-
-### Controller for Core Kubernetes Types
-```bash
-# Watch Pods
-kubebuilder create api --group core --version v1 --kind Pod \
-  --controller=true --resource=false
-
-# Watch Deployments
-kubebuilder create api --group apps --version v1 --kind Deployment \
-  --controller=true --resource=false
-```
-
-### Controller for External Types (e.g., from other operators)
-
-Watch resources from external APIs (cert-manager, Argo CD, Istio, etc.):
-
-```bash
-# Example: watching cert-manager Certificate resources
-kubebuilder create api \
-  --group cert-manager --version v1 --kind Certificate \
-  --controller=true --resource=false \
-  --external-api-path=github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1 \
-  --external-api-domain=io \
-  --external-api-module=github.com/cert-manager/cert-manager
-```
-
-**Note:** Use `--external-api-module=<module>@<version>` only if you need a specific version. Otherwise, omit `@<version>` to use what's in go.mod.
-
-### Webhook for External Types
-
-```bash
-# Example: validating external resources
-kubebuilder create webhook \
-  --group cert-manager --version v1 --kind Issuer \
-  --defaulting \
-  --external-api-path=github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1 \
-  --external-api-domain=io \
-  --external-api-module=github.com/cert-manager/cert-manager
-```
-
-## Testing & Development
-
-```bash
-make test              # Unit tests (fake client + httptest; NO envtest)
-make run               # Run locally (uses current kubeconfig context)
-```
-
-There is no `suite_test.go` and no Ginkgo setup: tests are plain `go test` with
-the fake clientset and `httptest`.
-
-## Deployment Workflow
-
-```bash
-# 1. Regenerate manifests
+# 生成 CRD/RBAC 与 DeepCopy；修改 API 类型或 markers 后执行
 make manifests generate
 
-# 2. Build & deploy
-export IMG=<registry>/<project>:tag
-make docker-build docker-push IMG=$IMG  # Or: kind load docker-image $IMG --name <cluster>
-make deploy IMG=$IMG
+# 生成、格式化、vet，并构建两个二进制
+make build
 
-# 3. Test
-kubectl apply -k config/samples/
+# 生成、格式化、vet，并运行单元测试，输出 cover.out
+make test
 
-# 4. Debug
-kubectl logs -n <project>-system deployment/<project>-controller-manager -c manager -f
+# 代码检查；自动修复后检查 diff，避免夹带无关修改
+make lint
+make lint-fix
+
+# 本机启动 manager，会访问当前 kubeconfig 指定的集群
+make run
 ```
 
-### API Design
+`make build`、`make test` 和 `make run` 均有生成或格式化副作用，执行后检查工作区差异。仅修改文档时核对内容、命令及 diff，无需运行 Go 测试。
 
-**Key markers for** `api/<version>/*_types.go`:
+## 代码风格指南（Code style guidelines）
 
-```go
-// +kubebuilder:object:root=true
-// +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Namespaced
-// +kubebuilder:printcolumn:name="Status",type=string,JSONPath=".status.conditions[?(@.type=='Ready')].status"
+- 保持现有目录与包边界，只修改任务相关内容，优先使用标准库与已有辅助函数。
+- 使用 gofmt/goimports，遵循 `.golangci.yml`；排序使用 `slices`，避免引入被 depguard 禁止的 `sort` 包。
+- API 遵循 Kubernetes 命名约定，状态使用 `metav1.Condition`，时间使用 `metav1.Time`。
+- reconcile 必须幂等；更新前读取最新对象，正确处理冲突；管理集群内适用的从属资源使用 owner reference，远端资源按 ledger 与 UID 校验所有权。
+- 使用结构化日志：消息首字母大写、末尾不加句号，明确对象类型，键值成对；不要输出敏感字段。
+- 不手改 `config/crd/bases/*.yaml`、`config/rbac/role.yaml` 或 `zz_generated.*.go`，修改来源后用生成命令更新；`PROJECT` 由 Kubebuilder 管理。
+- 保留 `+kubebuilder:scaffold:*` 标记；新增 API 或 webhook 脚手架使用 Kubebuilder CLI。当前项目为单 API group，未启用 webhook。
 
-// On fields:
-// +kubebuilder:validation:Required
-// +kubebuilder:validation:Minimum=1
-// +kubebuilder:validation:MaxLength=100
-// +kubebuilder:validation:Pattern="^[a-z]+$"
-// +kubebuilder:default="value"
-```
+## 测试说明（Testing instructions）
 
-- **Use** `metav1.Condition` for status (not custom string fields)
-- **Use predefined types**: `metav1.Time` instead of `string` for dates
-- **Follow K8s API conventions**: Standard field names (`spec`, `status`, `metadata`)
+- 测试使用标准 `go test`、fake client、`httptest` 和离线 YAML/CRD 校验。新增行为应在对应包边界增加测试，覆盖失败分支与限额边界。
+- 当前不使用 envtest：原有测试资产下载受网络限制。不要恢复依赖 envtest 的 `suite_test.go`，不要让 `make test` 依赖 `setup-envtest`。
+- 修改 Go 代码后执行格式与 lint 检查、`go build ./...` 和 `go test ./...`；使用 `make build` / `make test` 时注意其生成副作用。
+- 修改 API 类型或 markers 后执行 `make manifests generate`，审查生成的 CRD、RBAC 与 DeepCopy 差异。
+- 完整 reconcile、CRD 被 API server 接受以及真正跨集群的行为需要集群验收。有明确测试 kubeconfig/context 与测试范围时执行；环境缺失时在结果中注明未验证项，不声称已通过。
+- 当前 source 调度仍有 `TODO(step4)`：没有在飞轮次且配置摘要变化时才派发新 Job；不要将其描述为已实现完整快照/排队语义。已有文档记录仅完成同集群验证，真正跨集群仍待验收。
+- Makefile 保留了 `test-e2e` 脚手架目标，但当前仓库没有对应 `test/e2e` 测试；不要把该目标列为有效验收，也不要为文档补齐它而创建或删除 Kind 集群。
 
-### Controller Design
+必须保持以下语义：
 
-**RBAC markers in** `internal/controller/*_controller.go`:
+1. `TestTarget.spec` 与 `HTTPSource.spec.environment` 由 reconcile 中的摘要校验保护为不可变；没有 admission webhook。
+2. 所有权依据 ledger 和 UID 校验，namespace 还需匹配管理标记；不接管、不修复漂移、不重建被删除资源，UID 不符时禁止删除。
+3. 网络请求失败对应断言 **Failed**；表达式错误对应 **Error**，不能混淆。
+4. 结果只从终态 Pod 的 `executor` 日志读取一次，验证 run id、source UID、摘要与序号；日志缺失、截断或校验失败时不得伪造结果。
+5. 超限输入或结果应明确报错，不得截断后继续断言；历史保留与诊断消息缩减遵循已有实现。
 
-```go
-// +kubebuilder:rbac:groups=mygroup.example.com,resources=mykinds,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=mygroup.example.com,resources=mykinds/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=mygroup.example.com,resources=mykinds/finalizers,verbs=update
-// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
-// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
-```
+## 安全注意事项（Security considerations）
 
-**Implementation rules:**
-- **Idempotent reconciliation**: Safe to run multiple times
-- **Re-fetch before updates**: `r.Get(ctx, req.NamespacedName, obj)` before `r.Update` to avoid conflicts
-- **Structured logging**: `log := log.FromContext(ctx); log.Info("msg", "key", val)`
-- **Owner references**: Enable automatic garbage collection (`SetControllerReference`)
-- **Watch secondary resources**: Use `.Owns()` or `.Watches()`, not just `RequeueAfter`
-- **Finalizers**: Clean up external resources (buckets, VMs, DNS entries)
+- kubeconfig、Token、证书私钥及真实 Secret 不得提交，也不得写入日志、状态、示例或测试快照；示例使用占位符。`.gitignore` 仅忽略 `*.kubeconfig`，其他文件名仍需自行检查。
+- 执行器不得导入 `api/` 或引入 client-go；项目内依赖限于 `internal/{protocol,limits,cel,httpexec}`。不要向执行器传递或挂载 operator 的 kubeconfig。可用 `go list -deps ./cmd/http-executor` 检查传递依赖。
+- 远端 kubeconfig 使用满足测试需求的最小权限；新增资源操作时同步审查 RBAC markers 与生成结果，避免扩大权限。
+- 被测地址、响应与表达式均按不可信输入处理，保留 HTTP 大小、超时、重定向与执行限额。
+- `connectTo` 必须在整个请求生命周期（含重定向）固定拨号目标；跨域重定向丢弃自定义 header，不使用环境代理改变测试路径，不引入可能重放请求的自动重试。
+- 默认校验证书；`insecureSkipVerify` 仅允许用例显式启用，不得改成全局默认。
+- Job 模板允许配置 ServiceAccount、hostNetwork、卷与 init containers，不能把执行器描述为完整安全沙箱；运行配置使用 ConfigMap，避免在用例中嵌入生产凭据。
 
-### Logging
+## 额外说明（Add extra instructions）
 
-**Follow Kubernetes logging message style guidelines:**
+### 提交与变更范围
+提交说明应简洁描述实际变更与验证情况；未获明确指示不主动提交，远程推送由用户执行。
+不要回退或覆盖用户已有改动。
 
-- Start from a capital letter
-- Do not end the message with a period
-- Active voice: subject present (`"Deployment could not create Pod"`) or omitted (`"Could not create Pod"`)
-- Past tense: `"Could not delete Pod"` not `"Cannot delete Pod"`
-- Specify object type: `"Deleted Pod"` not `"Deleted"`
-- Balanced key-value pairs
+### 大型数据与测试产物
 
-```go
-log.Info("Starting reconciliation")
-log.Info("Created Deployment", "name", deploy.Name)
-log.Error(err, "Failed to create Pod", "name", name)
-```
+使用小型、可复现、脱敏的测试样例；超限测试在运行时构造数据，不将大型响应、原始集群日志、抓包或真实集群导出加入仓库。`bin/` 与 `cover.out` 是本地产物，不提交。
 
-**Reference:** https://github.com/kubernetes/community/blob/master/contributors/devel/sig-instrumentation/logging.md#message-style-guidelines
+限额以 `internal/limits/limits.go` 为唯一代码来源；当前关键值如下，调整时同步校验逻辑、测试及相关文档：
 
-### Webhooks
-- **Create all types together**: `--defaulting --programmatic-validation --conversion`
-- **When`--force`is used**: Backup custom logic first, then restore after scaffolding
-- **For multi-version APIs**: Use hub-and-spoke pattern (`--conversion --spoke v2`)
-  - Hub version: Usually oldest stable version (v1)
-  - Spoke versions: Newer versions that convert to/from hub (v2, v3)
-  - Example: `--group crew --version v1 --kind Captain --conversion --spoke v2` (v1 is hub, v2 is spoke)
+| 项目 | 上限 |
+|---|---|
+| 请求体 / 单次响应体 | 各 1 MiB |
+| 用例数 / 每用例重复次数 | 50 / 100 |
+| 单用例聚合结果内存 | 16 MiB |
+| 单条结果日志 / 总执行日志 | 64 KiB / 8 MiB |
+| 序列化 status / 历史条数 | 256 KiB / 20 |
+| 单请求超时 / 单轮执行超时 | 60 秒 / 1 小时 |
 
-### Learning from Examples
+不要把这些限额改成静默截断或通过无限增大限额处理大数据。
 
-The **deploy-image plugin** scaffolds a complete controller following good practices. Use it as a reference implementation:
+### 部署步骤
+
+部署前明确管理集群、被测集群与执行集群及各自 namespace。下列示例使用已确认的管理集群 kubeconfig；镜像地址需替换为真实仓库与版本，执行器镜像必须能被执行集群拉取。
 
 ```bash
-kubebuilder create api --group example --version v1alpha1 --kind MyApp \
-  --image=<your-image> --plugins=deploy-image.go.kubebuilder.io/v1-alpha
+export KUBECONFIG=/path/to/management.kubeconfig
+kubectl config current-context
+export IMG=registry.example.com/nettest-operator:tag
+export IMG_HTTP_EXECUTOR=registry.example.com/nettest-http-executor:tag
+
+make manifests generate
+make docker-build docker-push IMG="$IMG"
+make docker-build-http-executor docker-push-http-executor IMG_HTTP_EXECUTOR="$IMG_HTTP_EXECUTOR"
+make deploy IMG="$IMG" IMG_HTTP_EXECUTOR="$IMG_HTTP_EXECUTOR"
+
+kubectl -n nettest-operator-system rollout status deployment/nettest-operator-controller-manager
+kubectl -n nettest-operator-system logs deployment/nettest-operator-controller-manager -c manager
 ```
 
-Generated code includes: status conditions (`metav1.Condition`), finalizers, owner references, events, idempotent reconciliation.
+`make deploy` 会安装 CRD、RBAC 与 manager，并替换执行器镜像占位符；同时会修改本地 `config/manager/kustomization.yaml` 中的 manager 镜像，执行后检查 diff。单独安装 CRD 可用 `make install`。
 
-## Distribution Options
-
-### Option 1: YAML Bundle (Kustomize)
-
-```bash
-# Generate dist/install.yaml from Kustomize manifests
-make build-installer IMG=<registry>/<project>:tag
-```
-
-**Key points:**
-- The `dist/install.yaml` is generated from Kustomize manifests (CRDs, RBAC, Deployment)
-- Commit this file to your repository for easy distribution
-- Users only need `kubectl` to install (no additional tools required)
-
-**Example:** Users install with a single command:
-```bash
-kubectl apply -f https://raw.githubusercontent.com/<org>/<repo>/<tag>/dist/install.yaml
-```
-
-### Option 2: Helm Chart
-
-```bash
-kubebuilder edit --plugins=helm/v2-alpha                      # Generates dist/chart/ (default)
-kubebuilder edit --plugins=helm/v2-alpha --output-dir=charts  # Generates charts/chart/
-```
-
-**For development:**
-```bash
-make helm-deploy IMG=<registry>/<project>:<tag>          # Deploy manager via Helm
-make helm-deploy IMG=$IMG HELM_EXTRA_ARGS="--set ..."    # Deploy with custom values
-make helm-status                                         # Show release status
-make helm-uninstall                                      # Remove release
-make helm-history                                        # View release history
-make helm-rollback                                       # Rollback to previous version
-```
-
-**For end users/production:**
-```bash
-helm install my-release ./<output-dir>/chart/ --namespace <ns> --create-namespace
-```
-
-**Important:** If you add webhooks or modify manifests after initial chart generation:
-1. Backup any customizations in `<output-dir>/chart/values.yaml` and `<output-dir>/chart/manager/manager.yaml`
-2. Re-run: `kubebuilder edit --plugins=helm/v2-alpha --force` (use same `--output-dir` if customized)
-3. Manually restore your custom values from the backup
-
-### Publish Container Image
-
-```bash
-export IMG=<registry>/<project>:<version>
-make docker-build docker-push IMG=$IMG
-```
-
-## References
-
-### Essential Reading
-- **Kubebuilder Book**: https://book.kubebuilder.io (comprehensive guide)
-- **controller-runtime FAQ**: https://github.com/kubernetes-sigs/controller-runtime/blob/main/FAQ.md (common patterns and questions)
-- **Good Practices**: https://book.kubebuilder.io/reference/good-practices.html (why reconciliation is idempotent, status conditions, etc.)
-- **Logging Conventions**: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-instrumentation/logging.md#message-style-guidelines (message style, verbosity levels)
-
-### API Design & Implementation
-- **API Conventions**: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md
-- **Operator Pattern**: https://kubernetes.io/docs/concepts/extend-kubernetes/operator/
-- **Markers Reference**: https://book.kubebuilder.io/reference/markers.html
-
-### Tools & Libraries
-- **controller-runtime**: https://github.com/kubernetes-sigs/controller-runtime
-- **controller-tools**: https://github.com/kubernetes-sigs/controller-tools
-- **Kubebuilder Repo**: https://github.com/kubernetes-sigs/kubebuilder
+在管理集群创建测试 namespace 与目标/执行集群的 kubeconfig Secret（默认 key 为 `kubeconfig`），按环境修改 `config/samples` 中的引用、地址和用例，再应用选定示例。验收应检查 CR 的 Conditions、目标输出、执行 Job/Pod 与 `status.history`，不能只看 manager 启动成功。清理按 CR 生命周期执行，保留 finalizer 与所有权校验；不要直接删除 CRD 来代替远端资源清理。

@@ -1,0 +1,199 @@
+# 纯记录模板，不是 Kubernetes 资源；不得加入任何 Kustomize resources。
+# 复制后每个环境/来源/入口/后端/策略/层次填写一条；默认 SKIP/未验证。
+# 禁填 kubeconfig、Token、密码、私钥、Secret 内容或完整认证请求/响应体。
+# evidence 仅保存脱敏摘要和访问受控的引用；不要在 URL 中包含凭据。
+case_id: "C?-N??-P-or-H"
+expected: "not-defined" # allow / deny / not-applicable，运行前确认
+result: SKIP # PASS / FAIL / EXPECTED_DENY / SKIP
+verification_status: "未验证"
+skip_reason: "尚未执行；需确认环境、授权、预期与前置条件"
+coverage_mode: "not-defined" # automatic / partial / manual
+matrix_refs: [] # 如 [C1, N09, S01, A01, V08, L01]
+level: network # network / authentication / business，分别生成独立结论
+run:
+  id: null
+  started_at: null # RFC3339，带时区
+  finished_at: null
+  operator_version: null
+  executor_image: null
+  probe_image: null
+  kustomize_overlay: null # cluster / local / vip / fip
+  rendered_manifest_digest: null
+  test_target_name: net-matrix
+  test_target_uid: null
+  http_source_name: null # net-matrix-{p-a,p-b,h-a,h-b,external}
+  http_source_uid: null
+  history_run_id: null
+  executor_job_name: null
+  executor_job_uid: null
+  request_ids: []
+  management_cluster_alias: null # 仅脱敏标识，不填连接配置
+  management_namespace: null
+  target_cluster_alias: null
+  target_namespace: null
+  execution_cluster_alias: null
+  execution_namespace: null
+cluster:
+  environment_id: null # C1 / C2 / C3 / C4 / C5
+  product_supported: null
+  cni: null # raptor / cilium / 实际支持项
+  cni_version: null
+  service_forwarding: null # cilium-ebpf / kube-proxy 实际模式
+  cilium_version: null # Raptor 内置 Cilium 同样记录
+  forwarding_mode: null # 实际 SNAT / DSR / 其他模式
+  control_plane_fip: null # true / false，未发现保留 null
+  pod_egress: null # isolated / external / allowlisted
+  lifecycle: null # new / upgraded / rebuilt
+  component_topology: null # 融合 / 独立 monitor / 业务节点
+  external_traffic_policy: null # Cluster / Local
+  pod_network_annotations_redacted: {}
+source:
+  type: null # P / H / external-H-job（独立执行集群）
+  cluster_alias: null
+  pod: null
+  pod_uid: null
+  host_network: null
+  dns_policy: null
+  node: null
+  node_role: null # A / B / external
+  node_ip: null
+  pod_ip: null
+  physical_host: null
+  physical_host_discovery_evidence: null
+  requested_local_source_port: null # 不能直接当作 NAT 后源端口
+  observed_source_before_nat: null
+  observed_source_after_nat: null # 矩阵 10.1 字段；记录实际地址:端口
+  observed_at: null # 观测位置与时间，不只填写猜测
+  external_route_precondition: null
+  nat:
+    entry_before_nat: null # 实测 srcIP:srcPort -> dstIP:dstPort
+    entry_after_nat: null
+    backend_observed_tuple: null
+    reply_observed_tuple: null
+    tcp_sequence_correlation: null
+    evidence_refs: []
+target:
+  type: null # endpoint / cluster-ip / service-dns / nodeport / vip-nodeport / fip-nodeport / localhost-nodeport
+  address: null
+  resolved_addresses: []
+  service: null
+  service_uid: null
+  service_port: null
+  node_port: null
+  endpoint_port: null
+  entry_node: null
+  entry_node_role: null # A（有本地后端）/ B（无本地后端）/ 其他
+  ready_local_backend: null
+  vip_address: null
+  vip_holder_node: null
+  fip_address: null
+  fip_to_vip_mapping_verified: null
+backend:
+  pod: null
+  pod_uid: null
+  host_network: null
+  endpoint: null # 实际 IP:端口；H 为节点地址
+  node: null
+  physical_host: null
+  replicas: null
+  ready_endpoint_evidence: null
+  topology_relation: null # 同节点 / 跨 VM 同宿主 / 跨物理宿主 / 未知
+  probe_response:
+    pod: null
+    node: null
+    source_ip: null
+    request_id: null
+    host_network: null
+checks:
+  dns: not-tested # pass / fail / not-tested / not-applicable
+  dns_udp53: not-tested
+  dns_tcp53: not-tested
+  tcp: not-tested
+  tls: not-tested
+  http_status: null
+  http_response: not-tested
+  backend_identity: not-tested
+  request_id_match: not-tested
+  authentication: not-tested
+  authorization: not-tested
+  business_response: not-tested
+  expected_deny_evidence: null
+# 不得从网络成功或 HTTP401 推导认证/业务成功；各层分别填写。
+layer_results:
+  network:
+    result: SKIP
+    reason: "未验证"
+    evidence_refs: []
+  authentication:
+    result: SKIP
+    reason: "未验证；有效短期身份尚未验证"
+    invalid_identity_explicitly_denied: not-tested
+    valid_short_lived_identity_accepted: not-tested
+    credential_acquisition_procedure_ref: null # 只填流程引用，不填身份材料
+    evidence_refs: []
+  business:
+    result: SKIP
+    reason: "未验证；真实业务调用尚未执行"
+    operation_description_redacted: null
+    expected_response_description: null
+    evidence_refs: []
+policy:
+  network_policy_precondition: null
+  host_firewall_capability: null
+  sg_managed: null
+  vip_port_id_redacted: null
+  security_group_aliases: []
+  remote_group_membership_verified: null
+  allowed_address_pairs_verified: null
+  ovn_address_set_acl_verified: null
+  negative_source_authorization_boundary: null
+  prior_state_evidence_refs: []
+authorization:
+  scope_reference: null # 现有批准范围的引用；非凭据
+  permitted_targets: []
+  permitted_operations: []
+  mutation_or_fault_injection_separately_authorized: false
+  approved_disruption_window_seconds: null
+  rollback_trigger: null
+  owner: null
+execution:
+  request_timeout_seconds: null # 建议 5；不得超过执行器 60 秒上限
+  run_timeout_seconds: null # 当前基础模板 600；不得超过执行器 3600 秒上限
+  ready_timeout_seconds: null # 当前 provision/prepare 均 600，分别记录实际值
+  cleanup_timeout_seconds: null # 建议 600
+  repeats: null
+  concurrency: null
+  baseline_and_acceptance_thresholds: null
+elapsed_ms: null
+failure_stage: null # dns / tcp / tls / http / policy / authentication / business / provisioning / cleanup / unknown
+failure_detail_redacted: null
+evidence: [] # 每项建议包含 id、时间、采集位置、类型、受控引用及脱敏摘要
+# 示例结构（不填真实认证数据）：
+# - id: endpoint-snapshot
+#   timestamp: null
+#   location: target-cluster
+#   kind: endpointslice
+#   reference: null
+#   redacted_summary: null
+cleanup: unverified # 矩阵 10.1 字段；verified / failed / unverified / not-applicable
+cleanup_details:
+  status: "未验证"
+  created_resources: [] # 逐项填 cluster_alias/namespace/kind/name/uid；只回收本次所有对象
+  evidence_saved: false
+  http_sources_deleted: false
+  executor_jobs_reclaimed: false
+  test_target_deleted: false
+  finalizers_completed: false
+  ledger_and_uid_checked: false
+  remote_resources_absent: false
+  namespace_ownership_checked: false
+  manually_modified_state_restored: false
+  sg_vip_routes_replicas_restored: not-tested
+  baseline_rechecked: false
+  shared_secrets_preserved: true
+  remaining_resources: []
+  residual_reason: null
+  follow_up_owner: null
+  verified_at: null
+  evidence_refs: []
+notes: []
