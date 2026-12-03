@@ -37,7 +37,7 @@ go build ./...
 go test ./...
 ```
 
-[统一 Go 校验](<validate_test.go>)遍历所有目录，验证渲染、nettest/agentgateway CRD schema、未知字段、CRD CEL 校验规则、资源 DAG、readiness/outputs/request CEL 和网络失败不能通过拒绝用例。agentgateway schema 从工作区相邻的 agentgateway 源码读取；不访问 API server。离线断言使用合成响应，不能证明 dataplane 实际行为。mock 的本地协议回归由[Python 检查](<base/mock_test.py>)覆盖：
+[统一 Go 校验](<validate_test.go>)遍历所有目录，验证渲染、nettest CRD schema、未知字段、CRD CEL 校验规则、资源 DAG、readiness/outputs/request CEL 和网络失败不能通过拒绝用例。离线检查仅依赖本仓库与 kubectl，不读取相邻项目或访问 API server；agentgateway 资源的 schema 与兼容性需在目标集群验收。离线断言使用合成响应，不能证明 dataplane 实际行为。mock 的本地协议回归由[Python 检查](<base/mock_test.py>)覆盖：
 
 ```bash
 python3 -B example/agentgateway/base/mock_test.py

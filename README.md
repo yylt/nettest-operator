@@ -1,88 +1,134 @@
 # nettest-operator
 
-在任意集群里创建被测网络资源，并从另一个集群发真实 HTTP/HTTPS 流量验证连通性与网关行为。
+## 项目介绍
 
-设计依据：[`../docs/2026-11-19-network-test-operator-design.md`](../docs/2026-11-19-network-test-operator-design.md)。
+[nettest-operator](https://github.com/yylt/nettest-operator) 是 Kubernetes 网络测试 Operator：从 Secret 读取 kubeconfig，在被测集群准备资源，在执行集群启动 Job，发送真实 HTTP/HTTPS 请求并使用 CEL 断言结果。管理、被测、执行集群可以是同一个集群；真正跨集群的链路仍待验收。
 
-## 两个 CR
-
-| Kind | 作用 |
+| CR | 职责 |
 |---|---|
-| `TestTarget` | 被测侧：按 kubeconfig 在目标集群创建资源（Deployment/Service/自定义 CR 均可），等待就绪，导出可用的地址（`status.outputs`）。 |
-| `HTTPSource` | 执行侧：按 kubeconfig 在执行集群起一个 Job，按用例发 HTTP 请求并断言，把每轮结果写进 `status.history`。 |
+| `TestTarget` | 创建被测资源、观察就绪状态并导出 `status.outputs`，也可仅声明已有地址。 |
+| `HTTPSource` | 配置执行环境和用例，启动执行器 Job，将每轮汇总写入 `status.history`。 |
 
-两者都是 namespace 级、group `nettest.io/v1alpha1`。`HTTPSource` 通过 `spec.test.targetRef` 引用同 namespace 的 `TestTarget`，并把它的 `status.outputs` 作为绑定变量。
+两者均为 namespace 级资源，API 为 `nettest.io/v1alpha1`。`HTTPSource.spec.test.targetRef` 引用同 namespace 的 `TestTarget`，其 outputs 可绑定到请求参数。
 
-## 两个二进制
-
-| 入口 | 产物 | 镜像 |
+| 入口 | 本地产物 | 默认镜像仓库 |
 |---|---|---|
-| `cmd/operator` | `bin/manager` | `Dockerfile` |
-| `cmd/http-executor` | `bin/http-executor` | `Dockerfile.http-executor` |
+| [operator](<cmd/operator/main.go>) | `bin/manager` | `ghcr.io/yylt/nettest-operator` |
+| [http-executor](<cmd/http-executor/main.go>) | `bin/http-executor` | `ghcr.io/yylt/nettest-http-executor` |
 
-执行器**不 import `api/`**，只依赖 `internal/protocol`、`internal/limits`、`internal/cel`、`internal/httpexec`。这样镜像小（约 17 MB），且执行器代码里根本没有读取 kubeconfig 的路径：被测网络里的一个恶意响应无法把 operator 的凭据带出去。
+执行器不导入 API 包或 client-go，也不挂载 operator 的 kubeconfig；Job 容器名固定为 `executor`，配置路径固定为 `/etc/nettest/run.json`。Job 模板允许 ServiceAccount、hostNetwork、卷和 init containers，并非完整安全沙箱；运行配置使用 ConfigMap，不应嵌入生产凭据。
 
-Job 里的容器名固定为 `executor`（`ExecutorContainerName`），与二进制/镜像名 `http-executor` 是两个概念。配置文件名固定 `/etc/nettest/run.json`。
+### 语义与边界
 
-## 快速上手
+- **不可变**：整个 `TestTarget.spec` 和 `HTTPSource.spec.environment` 由 reconcile 中的摘要校验保护。没有 admission webhook，修改虽可写入 CR，却不会被接受执行。
+- **不接管、不修复漂移**：目标资源丢失报 `Missing`，修改报 `Modified`，不会重建或还原。所有权通过 ledger 和 UID 校验；创建的 namespace 还需匹配管理标记。ledger 丢失时拒绝盲目重建，UID 不符时禁止删除。
+- **Failed 不等于 Error**：网络请求失败对应断言 **Failed**；表达式本身错误才是 **Error**。
+- **结果仅从终态 Pod 日志读取一次**：校验 `executor` 日志中的 run id、source UID、摘要和序号；缺失、截断或校验失败时拒绝结果，不伪造空结果。
+- **请求路径固定**：`connectTo` 对整个请求生命周期（包括重定向）固定拨号目标，跨域跳转丢弃自定义 header；默认校验证书。
+- **超限报错**：限额以 [limits.go](<internal/limits/limits.go>) 为准，不静默截断后继续断言。
+
+## 快速入门
+
+### 前置条件
+
+准备 Go（版本以 [go.mod](<go.mod>) 为准，当前为 1.26.0）、Docker、kubectl，以及明确的管理/被测/执行集群访问权限。Makefile 缺失的生成和部署工具会下载到 `bin/`。两个镜像需先实际构建并发布到可访问的仓库；下列 `latest` 是默认标签，不代表已存在的发布版本，正式使用应固定已验证版本。
 
 ```bash
-# 1. 两个集群的 kubeconfig 放进 Secret（key 默认 kubeconfig）
-kubectl -n network-tests create secret generic target-kubeconfig --from-file=kubeconfig=./target.kubeconfig
-kubectl -n network-tests create secret generic source-kubeconfig --from-file=kubeconfig=./source.kubeconfig
+git clone https://github.com/yylt/nettest-operator.git
+cd nettest-operator
 
-# 2. 安装 CRD 与 operator
-make install
-make docker-build docker-push IMG=<registry>/nettest-operator:tag
-make docker-build-http-executor docker-push-http-executor IMG_HTTP_EXECUTOR=<registry>/nettest-http-executor:tag
-make deploy IMG=<registry>/nettest-operator:tag IMG_HTTP_EXECUTOR=<registry>/nettest-http-executor:tag
+# 本机构建和推送两个单架构镜像；需先登录有推送权限的仓库。
+export IMG=ghcr.io/yylt/nettest-operator:latest
+export IMG_HTTP_EXECUTOR=ghcr.io/yylt/nettest-http-executor:latest
+make docker-build docker-push IMG="$IMG"
+make docker-build-http-executor docker-push-http-executor IMG_HTTP_EXECUTOR="$IMG_HTTP_EXECUTOR"
 
-# 3. 示例
-kubectl apply -f config/samples/target-nodeport.yaml
-kubectl -n network-tests get testtarget dynamic-nodeport -o jsonpath='{.status.outputs}'
+# 仅在确认的管理集群部署。
+export KUBECONFIG=/path/to/management.kubeconfig
+kubectl config current-context
+make deploy IMG="$IMG" IMG_HTTP_EXECUTOR="$IMG_HTTP_EXECUTOR"
+kubectl -n nettest-operator-system rollout status deployment/nettest-operator-controller-manager
+
+kubectl create namespace network-tests
+kubectl -n network-tests create secret generic target-kubeconfig \
+  --from-file=kubeconfig=/path/to/target.kubeconfig
+kubectl -n network-tests create secret generic source-kubeconfig \
+  --from-file=kubeconfig=/path/to/source.kubeconfig
+```
+
+`make deploy` 安装 CRD、RBAC 与 manager，替换执行器镜像占位符，并修改本地 [manager kustomization](<config/manager/kustomization.yaml>)，执行后检查 diff。执行器镜像必须可被**执行集群**拉取；直接运行 manager 时仍需显式传入 `--executor-image`，不能依赖源码中的旧默认值。
+
+先编辑 [静态目标](<config/samples/target-static.yaml>)：把 `baseURL` 改为从执行环境可达的真实地址，确认 `Existing` namespace 已在被测集群存在。核对 [静态来源](<config/samples/source-static.yaml>) 的 Secret 引用和 namespace；其 `targetRef: static-vip` 与静态目标配套，不能直接替换成输出字段不同的 NodePort 示例。`Create` 模式 namespace 必须尚不存在，使用最小权限 kubeconfig。
+
+```bash
+kubectl apply -f config/samples/target-static.yaml
+kubectl -n network-tests wait --for=condition=Ready testtarget/static-vip --timeout=5m
+kubectl -n network-tests get testtarget static-vip -o yaml
 kubectl apply -f config/samples/source-static.yaml
-kubectl -n network-tests get httpsource static-vip-probe
+kubectl -n network-tests get httpsource static-vip-probe -o yaml
 ```
 
-`--executor-image` 必须指向**被测集群能拉到的**仓库，否则 Job 会 ImagePullBackOff。
+验收应同时核对 CR Conditions、目标 outputs、执行集群 Job/Pod 的终态与日志、`status.history`，不能只看 manager 启动成功。清理按 CR 生命周期执行，等待 finalizer 完成远端资源清理，不要直接删除 CRD 代替清理。
 
-## 语义要点
-
-- **不可变**：`spec.environment`（source）与整个 `spec`（target）由 reconcile 时的摘要比对保护，改动报 `EnvironmentImmutable`。没有 admission webhook，因此字段在 CRD 层面仍可写，但不会被接受执行。
-- **不修复漂移**：目标资源被删掉就报 `Missing`，被改就报 `Modified`，operator 既不会重建也不会还原。只有它自己创建的对象才在删除时清理。
-- **所有权靠 ledger**：每个 target 在管理集群有一个 `nettest-ledger-<uid>` ConfigMap，记录它创建的对象及 UID。ledger 丢失时拒绝重建，而不是盲建。创建模式下的 namespace 靠 `nettest.io/managed-by` 标记加记录的 UID 双重判定；两者不符就拒绝接管。
-- **失败不等于错误**：被测目标不可达时 `error != null`、`response` 无字段，此时断言判为 **Failed** 而不是 Error，因为"目标不可达"正是被测项。表达式本身写错才是 Error。
-- **结果只从终态日志读一次**：Pod 进入终态后才读 `executor` 容器的日志；Pod 已被 GC 时报 `ResultsUnavailable`，绝不伪造空结果。日志里的 run id、source UID、摘要、序号都会校验，截断或串号一律拒绝。
-- **`connectTo` 是整个请求生命周期的固定拨号目标**，包括所有重定向跳转；跨域跳转丢弃全部自定义 header。
-- **限额**：见 `internal/limits/limits.go`，超限一律报错，不静默截断。
-
-## 开发
+### 镜像构建
 
 ```bash
-make manifests generate   # 改 *_types.go 或 marker 后必跑
-make build                # bin/manager + bin/http-executor
-make test                 # 单元测试
+# 单架构始终使用 docker build；不指定时使用 Docker 默认平台。
+make docker-build GOARCH=arm64
+make docker-build-http-executor PLATFORM=linux/amd64
+
+# 多架构：使用已配置好的 buildx builder，并推送两个镜像。
+make docker-buildx IMG="$IMG" IMG_HTTP_EXECUTOR="$IMG_HTTP_EXECUTOR"
+# 可覆盖默认 linux/amd64,linux/arm64：PLATFORMS=linux/amd64
 ```
 
-测试用 fake client 加 `httptest`，**没有 envtest**（kubebuilder 的测试资产在此网络不可达），因此完整 reconcile 循环没有自动化覆盖，靠集群验收补足。
+两个 Dockerfile 已消费 `TARGETOS` / `TARGETARCH`。由于构建阶段未固定到宿主平台，跨架构构建还需要 builder 提供对应原生节点或 QEMU；Makefile 不负责创建/删除 builder。GitHub Actions 镜像工作流在 `v*` tag 或手动运行时发布两个多架构镜像，手动发布需指定合法 Docker tag；它不在 PR 上发布镜像。
 
-## 已知边界
+## Kubernetes 兼容性
 
-- 设计文档第 4 步（source 侧快照/排队语义）尚未实现，当前只有 `TODO(step4)` 护栏：无在飞轮次且配置摘要变化时才派发新 Job。
-- 跨集群链路只在单集群上验证过（被测集群与执行集群为同一个），真正的跨集群未验证。
+目前**没有经版本矩阵验证的最低 Kubernetes server 版本**，不以 Go 依赖版本推导服务器兼容范围。已有记录只完成同集群验证，且未记录可作为支持承诺的版本矩阵。
 
-## License
+| 范围 | 实际使用的能力与验收要求 |
+|---|---|
+| 管理集群 | [CRD](<config/crd/bases/nettest.io_testtargets.yaml>) 使用 `apiextensions.k8s.io/v1`；部署使用 `apps/v1`、`rbac.authorization.k8s.io/v1` 和 core/v1。须实际验证 CRD schema、status 子资源、RBAC 及 manager reconcile。 |
+| 被测集群 | 需要所选 manifest 对应的 API/CRD、资源权限及 namespace 策略；自定义资源和网关 API 必须预先安装，不能只因 operator 可启动就视为兼容。 |
+| 执行集群 | [执行器 Job](<internal/source/job.go>) 使用 `batch/v1` Job 与 core/v1 Pod/ConfigMap，并读取 Pod 日志；需验证镜像拉取、调度、终态和结果回收。 |
+| 网络与示例 | CNI、NodePort、VIP/FIP 路由、DNS、TLS、NetworkPolicy 等取决于现场配置；[网络矩阵模板](<example/net-matrix/README.md>) 尚未真实集群验收，不构成支持声明。 |
 
-Copyright 2026.
+fake client、httptest 和离线 CRD 校验不能替代 API server 接受 CRD、完整 reconcile 或跨集群测试。发布前应分别记录管理/被测/执行集群的 Kubernetes 版本、CNI 与实际场景结果。
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
+## 开发路线
 
-    http://www.apache.org/licenses/LICENSE-2.0
+- 现有能力：双 CR、资源依赖和输出绑定、HTTP/HTTPS 请求、CEL 断言、终态日志校验与有限历史保留。
+- 待完善：source 侧完整快照/排队语义。当前仍有 `TODO(step4)`，仅在没有在飞轮次且配置摘要变化时派发新 Job，不承诺完整队列行为。
+- 待验收：真正跨集群链路、Kubernetes 版本矩阵及网络矩阵现场场景。
 
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+```bash
+# 非生成式检查（CI 也直接运行这些命令）
+go test ./...
+go vet ./...
+go build ./...
+
+# 修改 API 类型或 markers 后才重新生成，并审查 diff
+make manifests generate
+# 下列目标包含生成、格式化等副作用
+make build
+make test
+```
+
+测试使用 fake client、httptest 及离线 YAML/CRD 校验，没有 envtest；网络矩阵测试还需要本机 kubectl（仅用其 Kustomize 离线渲染）。现有 `test-e2e` 是缺少对应测试目录的脚手架，不是可用验收目标。
+
+## 参考文档
+
+- [项目仓库](https://github.com/yylt/nettest-operator)、[Kubernetes Operator 模式](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/)、[Kubebuilder 文档](https://book.kubebuilder.io/)。
+- API：[TestTarget](<api/v1alpha1/testtarget_types.go>)、[HTTPSource](<api/v1alpha1/httpsource_types.go>)。
+- 示例：[静态目标](<config/samples/target-static.yaml>)、[动态 NodePort 目标](<config/samples/target-nodeport.yaml>)、[网络矩阵](<example/net-matrix/README.md>)。
+- [Apache-2.0 许可证](https://www.apache.org/licenses/LICENSE-2.0)。
+
+## 联系我们
+
+通过 [GitHub Issues](https://github.com/yylt/nettest-operator/issues) 报告问题或提出建议。请提供脱敏的版本、环境、复现步骤、Conditions 与错误信息，不上传 kubeconfig、Token、私钥或真实 Secret。
+
+## 贡献者
+
+感谢所有贡献者，参见 [贡献记录](https://github.com/yylt/nettest-operator/graphs/contributors)。欢迎提交最小范围的 PR，附验证结果和已知边界，并遵守 [AGENTS.md](<AGENTS.md>)。
