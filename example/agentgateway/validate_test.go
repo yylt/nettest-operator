@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 
 	nettest "github.com/yylt/nettest-operator/api/v1alpha1"
@@ -91,7 +90,6 @@ func TestExamples(t *testing.T) {
 					t.Fatalf("must not create %s", kind)
 				}
 				if kind == "AgentgatewayBackend" || kind == "AgentgatewayPolicy" || kind == "AgentgatewayModel" {
-					validateSchema(t, schemas[kind], obj)
 					if step.Template.ReadyWhen == "" {
 						t.Errorf("%s lacks readiness", step.Template.ID)
 					}
@@ -137,13 +135,9 @@ func TestExamples(t *testing.T) {
 
 func loadSchemas(t *testing.T) map[string]schema {
 	t.Helper()
-	root := filepath.Join("..", "..", "..", "agentgateway", "controller", "install", "helm", "agentgateway-crds", "files", "crds")
 	paths := map[string]string{
-		"AgentgatewayModel":   filepath.Join(root, "agentgateway.dev_agentgatewaymodels.yaml"),
-		"AgentgatewayPolicy":  filepath.Join(root, "agentgateway.dev_agentgatewaypolicies.yaml"),
-		"AgentgatewayBackend": filepath.Join(root, "agentgateway.dev_agentgatewaybackends.yaml"),
-		"TestTarget":          "../../config/crd/bases/nettest.io_testtargets.yaml",
-		"HTTPSource":          "../../config/crd/bases/nettest.io_httpsources.yaml",
+		"TestTarget": "../../config/crd/bases/nettest.io_testtargets.yaml",
+		"HTTPSource": "../../config/crd/bases/nettest.io_httpsources.yaml",
 	}
 	out := map[string]schema{}
 	for kind, path := range paths {

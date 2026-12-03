@@ -1,7 +1,10 @@
 # Image URL to use all building/pushing image targets
-IMG ?= nettest-operator:latest
-# Image URL for the HTTP executor that runs inside the TestSource Job.
-IMG_HTTP_EXECUTOR ?= nettest-http-executor:latest
+IMG ?= ghcr.io/yylt/nettest-operator:latest
+# Image URL for the HTTP executor that runs inside the HTTPSource Job.
+IMG_HTTP_EXECUTOR ?= ghcr.io/yylt/nettest-http-executor:latest
+# Optional single-architecture override; Docker supplies TARGETOS/TARGETARCH.
+GOARCH ?=
+PLATFORM ?= $(if $(GOARCH),linux/$(GOARCH))
 # YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
 YEAR ?= $(shell date +%Y)
 
@@ -126,11 +129,11 @@ run: manifests generate fmt vet ## Run a controller from your host.
 # make docker-build IMG=<img> BASE_IMAGE=docker.io/library/golang:1.26
 .PHONY: docker-build
 docker-build: ## Build docker image with the manager.
-	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) -t ${IMG} .
+	$(CONTAINER_TOOL) build $(if $(PLATFORM),--platform=$(PLATFORM)) $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) -t ${IMG} .
 
 .PHONY: docker-build-http-executor
 docker-build-http-executor: ## Build docker image with the http-executor.
-	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) -f Dockerfile.http-executor -t ${IMG_HTTP_EXECUTOR} .
+	$(CONTAINER_TOOL) build $(if $(PLATFORM),--platform=$(PLATFORM)) $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) -f Dockerfile.http-executor -t ${IMG_HTTP_EXECUTOR} .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.
@@ -140,22 +143,14 @@ docker-push: ## Push docker image with the manager.
 docker-push-http-executor: ## Push docker image with the http-executor.
 	$(CONTAINER_TOOL) push ${IMG_HTTP_EXECUTOR}
 
-# PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
-# architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
-# - be able to use docker buildx. More info: https://docs.docker.com/build/buildx/
-# - have enabled BuildKit. More info: https://docs.docker.com/develop/develop-images/build_enhancements/
-# - be able to push the image to your registry (i.e. if you do not set a valid value via IMG=<myregistry/image:<tag>> then the export will fail)
-# To adequately provide solutions that are compatible with multiple platforms, you should consider using this option.
-PLATFORMS ?= linux/arm64,linux/amd64,linux/s390x,linux/ppc64le
+# Requires a configured buildx builder with support for the selected platforms
+# (including emulation or native nodes for the Dockerfiles' build stages),
+# and registry push access. Both Dockerfiles already use TARGETOS/TARGETARCH.
+PLATFORMS ?= linux/amd64,linux/arm64
 .PHONY: docker-buildx
-docker-buildx: ## Build and push docker image for the manager for cross-platform support
-	# copy existing Dockerfile and insert --platform=${BUILDPLATFORM} into Dockerfile.cross, and preserve the original Dockerfile
-	sed -e '1 s/\(^FROM\)/FROM --platform=\$$\{BUILDPLATFORM\}/; t' -e ' 1,// s//FROM --platform=\$$\{BUILDPLATFORM\}/' Dockerfile > Dockerfile.cross
-	- $(CONTAINER_TOOL) buildx create --name nettest-operator-builder
-	$(CONTAINER_TOOL) buildx use nettest-operator-builder
-	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --tag ${IMG} -f Dockerfile.cross .
-	- $(CONTAINER_TOOL) buildx rm nettest-operator-builder
-	rm Dockerfile.cross
+docker-buildx: ## Build and push multi-platform manager and http-executor images.
+	$(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --tag ${IMG} -f Dockerfile .
+	$(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --tag ${IMG_HTTP_EXECUTOR} -f Dockerfile.http-executor .
 
 .PHONY: build-installer
 build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.

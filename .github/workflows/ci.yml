@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The network-matrix tests only use kubectl for offline Kustomize rendering.
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.35.0
+      - run: go test ./...
+      - run: go vet ./...
+      - run: go build ./...
+      - name: Check tracked files remain unchanged
+        run: git diff --exit-code
